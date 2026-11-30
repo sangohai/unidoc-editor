@@ -1,4 +1,4 @@
-// fileTree.js - 侧边栏、极速本地检索与【0ms乐观UI + 云端防冲突同步】星标排位 (v2.3.4)
+// fileTree.js - 侧边栏、极速本地检索与【新建文档0延迟上榜 + 跨端目录/星标自动同步】引擎 (v2.6.2)
 const FileTree = {
     container: null,
     searchInput: null,
@@ -7,6 +7,8 @@ const FileTree = {
     onRenameClick: null,
     
     currentFilesCache: [], 
+    // 🌟 记录本机刚刚新建的文件 (免疫 GitHub 目录 API 3~5秒的索引延迟)
+    recentLocalCreations: new Map(),
 
     init(onFileClickCallback, onDeleteClickCallback, onRenameClickCallback) {
         this.container = document.getElementById('file-tree');
@@ -15,11 +17,9 @@ const FileTree = {
         this.onDeleteClick = onDeleteClickCallback; 
         this.onRenameClick = onRenameClickCallback;
         
-        // 点击刷新按钮时，强制从云端重新拉取最新的 .unidoc-settings.json 星标列表与文件列表
         document.getElementById('btn-refresh-tree-pc')?.addEventListener('click', () => this.load(true));
         document.getElementById('btn-refresh-tree-mobile')?.addEventListener('click', () => this.load(true));
 
-        // 当设备窗口从后台切回前台 (focus / visibilitychange) 时，静默同步一次云端星标状态
         window.addEventListener('focus', () => this.syncPinsFromCloudSilently());
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
@@ -54,13 +54,66 @@ const FileTree = {
         return [];
     },
 
-    // 🌟 切回窗口时静默检查云端星标是否有变化，若有变化自动重排左侧列表！
+    // 🌟 核心修复 1：本机新建或重命名文档成功后，0 毫秒立即注入左侧列表并高亮（不等待 GitHub API 索引延迟！）
+    upsertFileLocally(fileObj) {
+        if (!fileObj || !fileObj.path) return;
+        this.recentLocalCreations.set(fileObj.path, { ...fileObj, createdAt: Date.now() });
+
+        const existingIdx = this.currentFilesCache.findIndex(f => f.path === fileObj.path);
+        if (existingIdx > -1) {
+            this.currentFilesCache[existingIdx] = { ...this.currentFilesCache[existingIdx], ...fileObj };
+        } else {
+            this.currentFilesCache.push(fileObj);
+        }
+
+        this.render(this.currentFilesCache);
+        this.setActive(fileObj.path);
+    },
+
+    removeFileLocally(path) {
+        if (!path) return;
+        this.recentLocalCreations.delete(path);
+        this.currentFilesCache = this.currentFilesCache.filter(f => f.path !== path);
+        this.render(this.currentFilesCache);
+        if (typeof AppState !== 'undefined' && AppState.currentFilePath) {
+            this.setActive(AppState.currentFilePath);
+        }
+    },
+
+    // 将云端拉取的文件列表与本机 15 秒内刚新建的文件智能合并，防止被 GitHub 缓存延迟冲掉
+    _mergeWithRecentCreations(remoteFiles) {
+        const list = Array.isArray(remoteFiles) ? [...remoteFiles] : [];
+        const now = Date.now();
+        this.recentLocalCreations.forEach((fileObj, path) => {
+            if (now - fileObj.createdAt > 15000) {
+                this.recentLocalCreations.delete(path);
+            } else if (!list.some(f => f.path === path)) {
+                list.push({ name: fileObj.name, path: fileObj.path, sha: fileObj.sha, type: 'file' });
+            }
+        });
+        return list;
+    },
+
+    // 🌟 核心修复 2：10 秒智能心跳与窗口唤醒时，同时静默检查【云端星标】与【云端新建/删除文档目录】！
     async syncPinsFromCloudSilently() {
-        if (!navigator.onLine || typeof SettingsManager === 'undefined' || !this.currentFilesCache.length) return;
+        if (!navigator.onLine || typeof SettingsManager === 'undefined') return;
         try {
-            const hasChanged = await SettingsManager.pullLatest();
-            if (hasChanged) {
+            const [pinChanged, rawRemoteFiles] = await Promise.all([
+                SettingsManager.pullLatest(),
+                GitHubAPI.getFiles('notes')
+            ]);
+
+            const remoteFiles = this._mergeWithRecentCreations(rawRemoteFiles).filter(f => !f.name.startsWith('.'));
+            const oldSignature = this.currentFilesCache.map(f => `${f.path}:${f.sha}`).sort().join('|');
+            const newSignature = remoteFiles.map(f => `${f.path}:${f.sha}`).sort().join('|');
+            const filesChanged = (oldSignature !== newSignature);
+
+            if (pinChanged || filesChanged) {
+                this.currentFilesCache = remoteFiles;
                 this.render(this.currentFilesCache);
+                if (this.searchInput && this.searchInput.value) {
+                    this.searchInput.dispatchEvent(new Event('input'));
+                }
                 if (typeof AppState !== 'undefined' && AppState.currentFilePath) {
                     this.setActive(AppState.currentFilePath);
                 }
@@ -68,7 +121,6 @@ const FileTree = {
         } catch (e) {}
     },
 
-    // 🌟 0ms 乐观置顶重排 + 后台防冲突写入云端 .unidoc-settings.json
     async togglePin(path) {
         if (typeof SettingsManager === 'undefined') return;
         if (!Array.isArray(SettingsManager.data.pinned)) SettingsManager.data.pinned = [];
@@ -77,7 +129,6 @@ const FileTree = {
         const idx = pList.indexOf(path);
         const isNowPinned = (idx === -1);
 
-        // 1. 0 毫秒立即修改内存并重新渲染置顶排序（极致跟手！）
         if (isNowPinned) pList.push(path);
         else pList.splice(idx, 1);
 
@@ -87,7 +138,6 @@ const FileTree = {
             this.setActive(AppState.currentFilePath);
         }
 
-        // 2. 立即推送至 GitHub 云端（内置 409 SHA 冲突自动解决）
         try {
             await SettingsManager.save();
             Toast.show(isNowPinned ? '⭐ 已星标置顶 (已同步云端)' : '已取消星标 (已同步云端)', 'success');
@@ -98,14 +148,16 @@ const FileTree = {
 
     async load(forcePullCloudSettings = false) {
         this.container = document.getElementById('file-tree');
-        this.container.innerHTML = '<div class="text-muted small p-2"><i class="fa-solid fa-spinner fa-spin me-2"></i>正在拉取云端数据...</div>';
+        if (!this.currentFilesCache.length) {
+            this.container.innerHTML = '<div class="text-muted small p-2"><i class="fa-solid fa-spinner fa-spin me-2"></i>正在拉取云端数据...</div>';
+        }
         try {
-            // 如果点击了刷新按钮，同时并行拉取最新云端星标配置与文件列表！
             if (forcePullCloudSettings && typeof SettingsManager !== 'undefined' && typeof SettingsManager.pullLatest === 'function') {
                 await SettingsManager.pullLatest();
             }
 
-            const files = await GitHubAPI.getFiles('notes');
+            const rawFiles = await GitHubAPI.getFiles('notes');
+            const files = this._mergeWithRecentCreations(rawFiles).filter(f => !f.name.startsWith('.'));
             this.currentFilesCache = files; 
             this.render(files);
             
@@ -185,7 +237,7 @@ const FileTree = {
             rowDiv.appendChild(actionDiv);
             
             rowDiv.addEventListener('click', () => {
-                if (typeof AppState !== 'undefined' && !AppState.isDirty) {
+                if (typeof AppState !== 'undefined' && !AppState.isDirty && !AppState.hasUnsavedHomeDraft) {
                     this.setActive(file.path);
                 }
                 const offcanvasEl = document.getElementById('sidebarOffcanvas');

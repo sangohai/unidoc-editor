@@ -494,32 +494,41 @@ const SyncManager = {
         const localRec = await this.getLocalRecord(path);
         await this._verifyWithRemoteInBackground(path, lang, localRec || { path, sha: AppState.currentFileSha, isDirty: false });
     },
-    // 🌟 方案 A：合体智能同步胶囊状态机 (平时低调无焦虑，打字时琥珀色可点击立即同步)
+    // 🌟 0% - 100% 流体进度条同步胶囊动画引擎 (完成后 100% 满格白字显示“已完成同步”)
     _updateStatusUI(state) {
         const el = document.getElementById('save-status');
         const btn = document.getElementById('btn-save');
+        const bar = document.getElementById('sync-progress-bar');
         if (!el) return;
 
         btn?.classList.remove('is-synced', 'is-dirty', 'is-syncing', 'is-offline');
 
         switch (state) {
             case 'LOCAL_SAVING':
+                btn?.classList.add('is-dirty');
+                if (bar) bar.style.width = '25%';
+                el.innerHTML = '<i class="fa-solid fa-pen-nib me-1"></i><span>25% 写入本地</span>';
+                break;
             case 'LOCAL_SAVED':
                 btn?.classList.add('is-dirty');
-                el.innerHTML = '<i class="fa-solid fa-bolt me-1"></i><span>已存本地 · 点击同步</span>';
+                if (bar) bar.style.width = '45%';
+                el.innerHTML = '<i class="fa-solid fa-bolt me-1"></i><span>45% 待同步</span>';
                 break;
             case 'OFFLINE_SAVED':
                 btn?.classList.add('is-offline');
-                el.innerHTML = '<i class="fa-solid fa-cloud-bolt me-1"></i><span>离线已存本地</span>';
+                if (bar) bar.style.width = '50%';
+                el.innerHTML = '<i class="fa-solid fa-cloud-bolt me-1"></i><span>离线已存</span>';
                 break;
             case 'CLOUD_SYNCING':
                 btn?.classList.add('is-syncing');
-                el.innerHTML = '<i class="fa-solid fa-rotate fa-spin me-1"></i><span>正在同步云端...</span>';
+                if (bar) bar.style.width = '82%';
+                el.innerHTML = '<i class="fa-solid fa-rotate fa-spin me-1"></i><span>82% 同步中...</span>';
                 break;
             case 'CLOUD_SYNCED':
             default:
                 btn?.classList.add('is-synced');
-                el.innerHTML = '<i class="fa-solid fa-cloud-check me-1"></i><span>已自动同步</span>';
+                if (bar) bar.style.width = '100%';
+                el.innerHTML = '<i class="fa-solid fa-check-circle me-1"></i><span>已完成同步</span>';
                 break;
         }
     }

@@ -1,4 +1,4 @@
-// toolbarManager.js - 数据驱动的工具栏装配流水线 (v2.4.5 原生多色荧光笔调色盘版)
+// toolbarManager.js - 数据驱动的工具栏装配流水线 (v2.5.4 荧光笔回归顶部工具栏安全区版)
 const ToolbarManager = {
     container: null,
     currentLayout: [],
@@ -21,7 +21,7 @@ const ToolbarManager = {
     },
 
     complexComponents: {
-        'FORMAT_MARK': { id: 'tool-mark', icon: 'fa-highlighter', color: 'text-warning', title: '多彩荧光笔 <mark>', showIn: ['markdown'] },
+        'FORMAT_MARK': { id: 'tool-mark', icon: 'fa-highlighter', color: 'text-warning', title: '荧光笔高亮 <mark>', showIn: ['markdown'] },
         'EMOJI': { id: 'tool-emoji', icon: 'fa-face-smile', title: '表情面板', showIn: ['markdown'] },
         'SYMBOL': { id: 'tool-symbol', textIcon: 'Ω', title: '特殊符号', showIn: ['markdown'] },
         'TYPOGRAPHY': { id: 'tool-typography', icon: 'fa-text-height', title: '阅读排版设置', showIn: ['all'] },
@@ -75,44 +75,76 @@ const ToolbarManager = {
         this.render(typeof EditorManager !== 'undefined' ? EditorManager.currentLanguage : 'markdown'); 
     },
 
-    // 🌟 绑定原生多色荧光笔面板事件 (防失焦保护)
+    // 🌟 v2.6.0 顶部工具栏荧光笔调色盘：全圆形颜色预览同步 + 主动驱散移动端 Android 系统遮挡菜单
     _bindMarkColorPickerEvents() {
+        const toolMarkWrap = document.getElementById('tool-mark');
         const panel = document.getElementById('mark-color-panel');
         if (!panel || panel.dataset.bound === 'true') return;
         panel.dataset.bound = 'true';
 
-        panel.addEventListener('mousedown', (e) => {
+        const selectedPreviewCircle = document.getElementById('mark-selected-preview-circle');
+        const customCircleWrap = document.getElementById('custom-color-circle-wrap');
+        const toolbarDot = document.getElementById('toolbar-mark-current-dot');
+
+        // 统一更新所有圆形颜色预览指示器
+        const syncCirclePreviews = (color, isFromCustom = false) => {
+            if (selectedPreviewCircle) selectedPreviewCircle.style.backgroundColor = color;
+            if (toolbarDot) toolbarDot.style.backgroundColor = color;
+            if (isFromCustom && customCircleWrap) {
+                customCircleWrap.style.backgroundColor = color;
+            }
+            panel.querySelectorAll('.mark-swatch-btn').forEach(b => {
+                b.classList.toggle('active-swatch', b.dataset.color?.toLowerCase() === color.toLowerCase());
+            });
+        };
+
+        toolMarkWrap?.addEventListener('pointerdown', () => {
+            if (typeof EditorManager !== 'undefined' && typeof EditorManager.lockSelectionAndDismissNativeMenu === 'function') {
+                EditorManager.lockSelectionAndDismissNativeMenu();
+            }
+        }, true);
+
+        panel.addEventListener('pointerdown', (e) => {
             if (e.target.tagName.toLowerCase() !== 'input') {
                 e.preventDefault();
             }
         });
 
-        // 5 种预设护眼色卡点击即涂
         panel.querySelectorAll('.mark-swatch-btn').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.preventDefault();
                 const color = btn.dataset.color;
+                syncCirclePreviews(color, false);
                 if (typeof EditorManager !== 'undefined' && typeof EditorManager.applyHighlightColor === 'function') {
                     EditorManager.applyHighlightColor(color);
                 }
+                const dropdownBtn = toolMarkWrap?.querySelector('[data-bs-toggle="dropdown"]');
+                if (dropdownBtn) bootstrap.Dropdown.getInstance(dropdownBtn)?.hide();
             });
         });
 
-        // 原生 <input type="color"> 自由拾取颜色
+        // 自定义颜色拾取器：选色时实时把圆形预览球与已选颜色球同步变色
         const customInput = document.getElementById('input-custom-mark-color');
         customInput?.addEventListener('input', (e) => {
             const color = e.target.value;
+            syncCirclePreviews(color, true);
             if (typeof EditorManager !== 'undefined' && typeof EditorManager.applyHighlightColor === 'function') {
                 EditorManager.applyHighlightColor(color);
             }
         });
 
-        // 一键清除高亮 <mark>
+        customInput?.addEventListener('change', () => {
+            const dropdownBtn = toolMarkWrap?.querySelector('[data-bs-toggle="dropdown"]');
+            if (dropdownBtn) bootstrap.Dropdown.getInstance(dropdownBtn)?.hide();
+        });
+
         document.getElementById('btn-clear-mark')?.addEventListener('click', (e) => {
             e.preventDefault();
             if (typeof EditorManager !== 'undefined' && typeof EditorManager.applyHighlightColor === 'function') {
                 EditorManager.applyHighlightColor(null);
             }
+            const dropdownBtn = toolMarkWrap?.querySelector('[data-bs-toggle="dropdown"]');
+            if (dropdownBtn) bootstrap.Dropdown.getInstance(dropdownBtn)?.hide();
         });
     },
 

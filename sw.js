@@ -1,12 +1,12 @@
-// sw.js - Service Worker (V2.3 Native Block & Keep Sync 网络优先策略)
-const CACHE_NAME = 'unidoc-cache-v2.4.6-native'; // 🌟 升级版本号，触发所有已安装 PWA 设备自动热重载
+// sw.js - Service Worker (V2.6.2 Multimedia Complete & Keep Sync 网络优先策略)
+const CACHE_NAME = 'unidoc-cache-v2.6.2-native'; // 🌟 升级至 v2.6.2，触发所有已安装 PWA 设备自动热重载
 
 // 安装阶段：立刻接管
 self.addEventListener('install', (e) => {
     self.skipWaiting();
 });
 
-// 激活阶段：清理旧版本 (如 v1.19) 的残留缓存并立刻接管所有客户端
+// 激活阶段：清理旧版本残留缓存并立刻接管所有客户端
 self.addEventListener('activate', (e) => {
     e.waitUntil(
         caches.keys().then(cacheNames => {
@@ -24,7 +24,6 @@ self.addEventListener('activate', (e) => {
 
 // 拦截请求阶段
 self.addEventListener('fetch', (event) => {
-    // 仅处理 GET 请求
     if (event.request.method !== 'GET') return;
 
     const url = event.request.url;

@@ -583,3 +583,342 @@ pre.unidoc-block > code,
     font-size: 0.9em;
     line-height: 1.65;
 }
+
+/* ================= v2.5.0 0%~100% 流体进度条同步胶囊与顶栏收纳样式 ================= */
+.sync-progress-pill {
+    min-width: 118px;
+    height: 30px;
+    border: 1px solid rgba(255, 255, 255, 0.22) !important;
+    background-color: rgba(0, 0, 0, 0.35) !important;
+    padding: 0 12px !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.sync-progress-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    height: 100%;
+    z-index: 1;
+    border-radius: 50rem;
+    transition: width 0.38s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s ease;
+}
+
+/* 不同阶段的进度条流体色彩，文字始终保持高对比纯白 */
+.sync-progress-pill.is-dirty .sync-progress-fill {
+    background: linear-gradient(90deg, #d97706, #f59e0b);
+}
+.sync-progress-pill.is-syncing .sync-progress-fill {
+    background: linear-gradient(90deg, #0284c7, #06b6d4);
+}
+.sync-progress-pill.is-offline .sync-progress-fill {
+    background: linear-gradient(90deg, #ea580c, #f97316);
+}
+.sync-progress-pill.is-synced .sync-progress-fill {
+    background: linear-gradient(90deg, #15803d, #16a34a);
+}
+
+/* ================= v2.5.2 动态荧光笔 <mark> 双滑杆范围控制器与画笔上膛样式 ================= */
+/* 顶部工具栏荧光笔“已选颜色上膛态”呼吸指示 */
+#tool-mark.brush-armed > button {
+    background-color: rgba(255, 193, 7, 0.18) !important;
+    box-shadow: 0 0 0 2px var(--active-brush-color, #ffc107) !important;
+    border-radius: 6px !important;
+}
+
+/* 画布内已有的 <mark> 荧光块：点击时浮现柔和虚线外框提示可滑动调节范围 */
+.unidoc-canvas mark {
+    cursor: pointer;
+    transition: box-shadow 0.15s ease, background-color 0.15s ease;
+}
+.unidoc-canvas mark.active-editing-mark {
+    box-shadow: 0 0 0 2px #0d6efd, 0 3px 10px rgba(13, 110, 253, 0.25);
+    position: relative;
+}
+
+/* 🌟 悬浮动态荧光范围双滑杆控制舱 (Mark Range Slider Pod) */
+.unidoc-mark-slider-pod {
+    position: absolute;
+    z-index: 1035;
+    width: 300px;
+    max-width: 92vw;
+    background-color: var(--bs-body-bg);
+    border: 1.5px solid var(--bs-primary);
+    border-radius: 14px;
+    padding: 10px 14px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+}
+
+/* 双滑块轨道容器 */
+.mark-dual-track-wrap {
+    position: relative;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    margin: 4px 0;
+}
+
+.mark-track-bg {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 8px;
+    background-color: var(--bs-secondary-bg);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.mark-track-fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background-color: var(--active-mark-fill, #ffe58f);
+    border: 1px solid rgba(0, 0, 0, 0.2);
+    border-radius: 4px;
+}
+
+/* 叠加的双原生 Range 输入滑杆 (左起点滑块 & 右终点滑块) */
+.mark-range-input {
+    position: absolute;
+    left: 0;
+    width: 100%;
+    height: 8px;
+    margin: 0;
+    background: none;
+    pointer-events: none; /* 轨道穿透，仅滑块圆钮响应拖拽 */
+    -webkit-appearance: none;
+    appearance: none;
+    outline: none;
+}
+
+.mark-range-input::-webkit-slider-thumb {
+    pointer-events: auto;
+    -webkit-appearance: none;
+    appearance: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 3px solid #0d6efd;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+    cursor: grab;
+    transition: transform 0.1s ease, background-color 0.1s ease;
+}
+.mark-range-input::-webkit-slider-thumb:active {
+    cursor: grabbing;
+    transform: scale(1.22);
+    background: #0d6efd;
+}
+.mark-range-input.mark-range-end::-webkit-slider-thumb {
+    border-color: #198754; /* 绿色右滑块代表终点，蓝色左滑块代表起点 */
+}
+.mark-range-input.mark-range-end::-webkit-slider-thumb:active {
+    background: #198754;
+}
+
+/* ================= v2.6.0 全圆形荧光笔选择器、右下角圆形快捷按钮组与视频块样式 ================= */
+/* 1. 荧光笔全圆形预览与圆形自定义颜色拾取器 */
+.mark-circle-preview {
+    width: 20px;
+    height: 20px;
+    border-radius: 50% !important;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    display: inline-block;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+    transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.mark-swatch-btn.active-swatch {
+    border-color: #0d6efd !important;
+    box-shadow: 0 0 0 2px rgba(13, 110, 253, 0.35);
+    transform: scale(1.12);
+}
+
+/* 将原生正方形 <input type="color"> 彻底重塑为 100% 正圆形彩色按钮 */
+.mark-circle-color-input-wrap {
+    position: relative;
+    width: 26px;
+    height: 26px;
+    border-radius: 50% !important;
+    border: 2px solid rgba(0, 0, 0, 0.22);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.15);
+    cursor: pointer;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.mark-circle-color-input-wrap:hover {
+    transform: scale(1.15);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.25);
+}
+
+.mark-native-color-input {
+    position: absolute;
+    top: -6px;
+    left: -6px;
+    width: 40px;
+    height: 40px;
+    opacity: 0; /* 隐藏原生死板方框，由外层正圆实时显示所选颜色 */
+    cursor: pointer;
+    border: none;
+    padding: 0;
+}
+
+/* 2. 🌟 文档右下方预设圆形快捷按钮组 (➕ 文字 / 🖼️ 图片 / 🎬 视频) */
+.unidoc-fab-group {
+    position: absolute;
+    right: 20px;
+    bottom: 24px;
+    z-index: 1022;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+
+@media (max-width: 767.98px) {
+    .unidoc-fab-group {
+        right: 14px;
+        bottom: 18px;
+        gap: 8px;
+    }
+}
+
+.unidoc-fab-btn {
+    width: 42px;
+    height: 42px;
+    border-radius: 50% !important;
+    border: 1px solid var(--bs-border-color);
+    background-color: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+    cursor: pointer;
+    transition: transform 0.15s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.unidoc-fab-btn:hover {
+    transform: translateY(-2px) scale(1.08);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+}
+.unidoc-fab-btn:active {
+    transform: scale(0.95);
+}
+
+.unidoc-fab-btn.fab-primary {
+    width: 46px;
+    height: 46px;
+    background: linear-gradient(135deg, #0d6efd, #0a58ca);
+    color: #ffffff !important;
+    border: none;
+    font-size: 18px;
+}
+.unidoc-fab-btn.fab-image {
+    color: #0d6efd;
+}
+.unidoc-fab-btn.fab-video {
+    color: #dc3545;
+}
+
+/* 3. 视频 Block (<figure data-media-type="video">) 响应式容器样式 */
+figure.unidoc-block[data-media-type="video"] video,
+figure.unidoc-block[data-media-type="video"] iframe {
+    max-width: 100%;
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+    background-color: #000;
+}
+
+/* ================= v2.6.1 屏幕底部正中 [➕] 展开式圆形快捷按钮组 ================= */
+.unidoc-fab-center-dock {
+    position: absolute;
+    left: 50%;
+    bottom: 20px;
+    transform: translateX(-50%);
+    z-index: 1022;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    pointer-events: none; /* 外层容器透明穿透，不挡底部文字点击 */
+}
+
+/* 展开的 3 个圆形子按钮容器 (横向并排悬浮在 [➕] 正上方) */
+.unidoc-fab-sub-menu {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 6px 12px;
+    background-color: var(--bs-body-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: 50rem;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(16px) scale(0.85);
+    transition: all 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+    pointer-events: none;
+}
+
+.unidoc-fab-center-dock.is-open .unidoc-fab-sub-menu {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+}
+
+/* 主 [➕] 按钮与 3 枚圆形子按钮通用正圆样式 */
+.unidoc-fab-center-dock .unidoc-fab-btn {
+    pointer-events: auto;
+    width: 42px;
+    height: 42px;
+    border-radius: 50% !important;
+    border: 1px solid var(--bs-border-color);
+    background-color: var(--bs-tertiary-bg);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    cursor: pointer;
+    transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.unidoc-fab-center-dock .fab-main-plus {
+    width: 46px;
+    height: 46px;
+    background: linear-gradient(135deg, #0d6efd, #0a58ca);
+    color: #ffffff !important;
+    border: none;
+    font-size: 19px;
+    box-shadow: 0 5px 16px rgba(13, 110, 253, 0.38);
+}
+
+/* 点击展开时，主 [➕] 按钮旋转 45 度变为 [✖] 关闭态 */
+.unidoc-fab-center-dock.is-open .fab-main-plus {
+    transform: rotate(45deg);
+    background: #495057;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.unidoc-fab-center-dock .fab-sub-text { color: #198754; }
+.unidoc-fab-center-dock .fab-sub-image { color: #0d6efd; }
+.unidoc-fab-center-dock .fab-sub-video { color: #dc3545; }
+
+.unidoc-fab-center-dock .unidoc-fab-btn:hover {
+    transform: scale(1.12);
+}
+.unidoc-fab-center-dock.is-open .fab-main-plus:hover {
+    transform: rotate(45deg) scale(1.08);
+}

@@ -1,4 +1,4 @@
-// main.js - 核心调度指挥中心 (v2.1.5 沉浸式阅读弹窗与文件树高亮同步版)
+// main.js - 核心调度指挥中心 (v2.6.0 首页速记自动建档 + 右下角多媒体圆形快捷舱版)
 const ThemeManager = {
     init() {
         const savedMode = localStorage.getItem('unidoc_theme_mode') || 'light';
@@ -42,24 +42,58 @@ const AppState = {
     currentFilePath: null, 
     currentFileSha: null,  
     isDirty: false,        
-    isSaving: false        
+    isSaving: false,
+    hasUnsavedHomeDraft: false, // 🌟 标记用户是否在首页预留 Block 中输入或粘贴了速记草稿
+    pendingDraftContent: null   // 暂存待建档保存的首页草稿内容
 };
 
 const UI = {
     statusEl: document.getElementById('save-status'),
+    btnSaveEl: document.getElementById('btn-save'),
+    barEl: document.getElementById('sync-progress-bar'),
+
     setSaved() {
-        this.statusEl.innerHTML = '<i class="fa-solid fa-cloud-check me-1 text-success"></i><span class="d-none d-md-inline text-success">已保存</span>';
+        this.btnSaveEl?.classList.remove('is-dirty', 'is-syncing', 'is-offline');
+        this.btnSaveEl?.classList.add('is-synced');
+        if (this.barEl) this.barEl.style.width = '100%';
+        if (this.statusEl) {
+            this.statusEl.innerHTML = '<i class="fa-solid fa-check-circle me-1"></i><span>已完成同步</span>';
+        }
         AppState.isDirty = false;
+        AppState.hasUnsavedHomeDraft = false;
     },
     setUnsaved() {
-        this.statusEl.innerHTML = '<i class="fa-solid fa-asterisk me-1 text-warning"></i><span class="d-none d-md-inline text-warning">未保存</span>';
+        this.btnSaveEl?.classList.remove('is-synced', 'is-syncing', 'is-offline');
+        this.btnSaveEl?.classList.add('is-dirty');
+        if (this.barEl) this.barEl.style.width = '45%';
+        if (this.statusEl) {
+            this.statusEl.innerHTML = '<i class="fa-solid fa-bolt me-1"></i><span>45% 待同步</span>';
+        }
+        AppState.isDirty = true;
+    },
+    // 🌟 首页速记草稿专属提示状态
+    setHomeDraftReady() {
+        this.btnSaveEl?.classList.remove('is-synced', 'is-syncing', 'is-offline');
+        this.btnSaveEl?.classList.add('is-dirty');
+        if (this.barEl) this.barEl.style.width = '50%';
+        if (this.statusEl) {
+            this.statusEl.innerHTML = '<i class="fa-solid fa-file-circle-plus me-1"></i><span>新草稿 · 点击保存</span>';
+        }
+        AppState.hasUnsavedHomeDraft = true;
         AppState.isDirty = true;
     },
     setSaving() {
-        this.statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1 text-info"></i><span class="d-none d-md-inline text-info">保存中...</span>';
+        this.btnSaveEl?.classList.remove('is-synced', 'is-dirty', 'is-offline');
+        this.btnSaveEl?.classList.add('is-syncing');
+        if (this.barEl) this.barEl.style.width = '82%';
+        if (this.statusEl) {
+            this.statusEl.innerHTML = '<i class="fa-solid fa-rotate fa-spin me-1"></i><span>82% 同步中...</span>';
+        }
     },
     setLoading() {
-        this.statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i><span class="d-none d-md-inline">加载中...</span>';
+        if (this.statusEl) {
+            this.statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i><span>加载中...</span>';
+        }
     },
     showGlobalLoader(text = '处理中...') {
         document.getElementById('global-loader-text').innerText = text;
@@ -82,10 +116,19 @@ function getLanguageFromFileName(fileName) {
 }
 
 async function handleFileSelected(file) {
+    // 🌟 如果用户在首页输入了新内容但未留意右上角胶囊保存，切换文档时主动弹出醒目的消息面板提醒命名和保存！
+    if (!AppState.currentFilePath && AppState.hasUnsavedHomeDraft) {
+        AppState.pendingSwitchTargetFile = file;
+        const alertModalEl = document.getElementById('unsavedDraftModal');
+        if (alertModalEl) {
+            new bootstrap.Modal(alertModalEl).show();
+            return;
+        }
+    }
+
     const lang = getLanguageFromFileName(file.name);
     FileTree.setActive(file.path);
 
-    // 🌟 交由 SyncManager 接管：自动同步上一篇 + IndexedDB 0延迟秒开当前篇 + 后台静默校验远端新版本
     if (typeof SyncManager !== 'undefined') {
         try {
             await SyncManager.openDocument(file, lang);
@@ -99,7 +142,6 @@ async function handleFileSelected(file) {
         return;
     }
 
-    // 降级直连兜底
     UI.setLoading();
     try {
         const fileData = await GitHubAPI.getFile(file.path);
@@ -115,9 +157,24 @@ async function handleFileSelected(file) {
 }
 
 async function saveCurrentFile() {
-    if (!AppState.currentFilePath) return Toast.show('没有打开任何文件', 'info');
+    // 🌟 核心特性：如果当前在首页（未打开任何已有文件），用户点击保存或按 Ctrl+S 时，
+    // 自动捕捉首页预留 Block 中的内容，弹出“新建文件”对话框提醒用户输入文档名称与选择格式！
+    if (!AppState.currentFilePath) {
+        const currentCanvasText = (typeof EditorManager !== 'undefined' && EditorManager.canvas)
+            ? EditorManager.canvas.textContent.trim()
+            : '';
+        const hasMedia = (typeof EditorManager !== 'undefined' && EditorManager.canvas)
+            ? Boolean(EditorManager.canvas.querySelector('img, video, iframe'))
+            : false;
+
+        if (currentCanvasText.length > 0 || hasMedia) {
+            window.openNewFileModalWithDraft();
+            return;
+        }
+        return Toast.show('请先在首页输入内容，或从左侧打开一篇文档', 'info');
+    }
+
     if (typeof SyncManager !== 'undefined') {
-        // 手动点击保存按钮或按 Ctrl+S 时，立即强制推送到 GitHub 云端
         AppState.isDirty = true;
         await SyncManager.syncToCloud(false);
         return;
@@ -130,14 +187,16 @@ async function handleDeleteFile(file) {
     UI.showGlobalLoader('正在删除文件...');
     try {
         await GitHubAPI.deleteFile(file.path, file.sha);
+        FileTree.removeFileLocally(file.path);
         if (typeof SyncManager !== 'undefined') await SyncManager.deleteLocalCache(file.path);
         Toast.show('文件已删除', 'success');
         if (AppState.currentFilePath === file.path) {
             AppState.currentFilePath = null;
             AppState.currentFileSha = null;
             AppState.isDirty = false;
-            if (typeof EditorManager !== 'undefined') EditorManager.setContent('文件已删除', 'plaintext');
-            UI.statusEl.innerHTML = '';
+            AppState.hasUnsavedHomeDraft = false;
+            if (typeof EditorManager !== 'undefined') EditorManager.setContent('', 'markdown');
+            UI.setSaved();
         }
         await FileTree.load();
     } catch (error) {
@@ -148,10 +207,53 @@ async function handleDeleteFile(file) {
     }
 }
 
+// ==========================================
+// 🌟 首页速记自动建档 & 新建文件逻辑
+// ==========================================
 function setupNewFileLogic() {
-    const newFileModal = new bootstrap.Modal(document.getElementById('newFileModal'));
-    document.getElementById('btn-new-file-pc')?.addEventListener('click', () => newFileModal.show());
-    document.getElementById('btn-new-file-mobile')?.addEventListener('click', () => newFileModal.show());
+    const modalEl = document.getElementById('newFileModal');
+    const newFileModal = new bootstrap.Modal(modalEl);
+    const titleEl = document.getElementById('newFileModalTitle');
+    const hintEl = document.getElementById('draft-save-hint');
+    const filenameInput = document.getElementById('input-new-filename');
+
+    // 普通点击左侧“+”按钮：空白新建
+    const openBlankNewModal = () => {
+        AppState.pendingDraftContent = null;
+        if (titleEl) titleEl.innerText = '新建空白文档';
+        hintEl?.classList.add('d-none');
+        if (filenameInput) filenameInput.value = '';
+        newFileModal.show();
+        setTimeout(() => filenameInput?.focus(), 200);
+    };
+
+    document.getElementById('btn-new-file-pc')?.addEventListener('click', openBlankNewModal);
+    document.getElementById('btn-new-file-mobile')?.addEventListener('click', openBlankNewModal);
+
+    // 🌟 当用户在首页预留 Block 输入/粘贴了内容并点击保存时：带着草稿唤起命名与格式选择弹窗
+    window.openNewFileModalWithDraft = () => {
+        if (typeof EditorManager === 'undefined') return;
+        AppState.pendingDraftContent = EditorManager.getContent();
+
+        if (titleEl) titleEl.innerText = '保存首页速记为新文档';
+        hintEl?.classList.remove('d-none');
+
+        // 智能提取首页第一行前 15 个有效字符作为推荐默认文件名，方便用户直接确认或修改
+        const firstLineText = (EditorManager.canvas?.innerText || '')
+            .split('\n')[0]
+            .replace(/[\/\\:*?"<>|#]/g, '')
+            .trim()
+            .substring(0, 15);
+
+        if (filenameInput) {
+            filenameInput.value = firstLineText || `速记_${new Date().toISOString().slice(5, 10)}`;
+        }
+        newFileModal.show();
+        setTimeout(() => {
+            filenameInput?.focus();
+            filenameInput?.select();
+        }, 200);
+    };
 
     document.querySelectorAll('.ext-select-item').forEach(item => {
         item.addEventListener('click', (e) => {
@@ -161,34 +263,164 @@ function setupNewFileLogic() {
     });
 
     document.getElementById('btn-confirm-new').addEventListener('click', async () => {
-        let baseName = document.getElementById('input-new-filename').value.trim();
-        if (!baseName) return Toast.show('文件名不能为空', 'error');
+        let baseName = filenameInput.value.trim();
+        if (!baseName) return Toast.show('请输入新文档的名称', 'error');
         
         baseName = baseName.replace(/[\/\\:*?"<>|]/g, '-');
         const ext = document.getElementById('btn-new-ext-display').innerText.trim();
         const fileName = baseName + ext;
         const path = `notes/${fileName}`;
         
+        const draftToSave = AppState.pendingDraftContent;
+        AppState.pendingDraftContent = null;
+        AppState.hasUnsavedHomeDraft = false;
+
         newFileModal.hide();
-        document.getElementById('input-new-filename').value = ''; 
-        UI.showGlobalLoader('正在创建并同步至 GitHub...');
+        filenameInput.value = ''; 
+        UI.showGlobalLoader('正在创建文档并同步至 GitHub 云端...');
 
         try {
             let initContent = '';
-            if (ext === '.md' || ext === '.html') initContent = `<h1>${baseName}</h1>\n\n<p></p>`;
-            else if (ext === '.json') initContent = '{\n\n}';
+            if (draftToSave && draftToSave.trim().length > 0) {
+                // 如果是从首页预留 Block 速记触发的建档，直接将用户刚才输入/粘贴的内容保存进去！
+                if (ext === '.md' || ext === '.html') {
+                    initContent = draftToSave;
+                } else {
+                    initContent = EditorManager.canvas ? EditorManager.canvas.innerText : draftToSave;
+                }
+            } else {
+                if (ext === '.md' || ext === '.html') initContent = `<h1>${baseName}</h1>\n\n<p></p>`;
+                else if (ext === '.json') initContent = '{\n\n}';
+            }
 
             const newSha = await GitHubAPI.saveFile(path, initContent, null, 'Create new file via UniDoc');
-            Toast.show('创建成功！', 'success');
-            setTimeout(async () => {
-                await FileTree.load();
-                handleFileSelected({ path: path, name: fileName, sha: newSha });
-                UI.hideGlobalLoader();
-            }, 1000);
+            if (typeof SyncManager !== 'undefined') {
+                await SyncManager.putLocalRecord({
+                    path: path,
+                    content: initContent,
+                    sha: newSha,
+                    isDirty: false,
+                    updatedAt: Date.now()
+                });
+            }
+            const newFileObj = { path: path, name: fileName, sha: newSha, type: 'file' };
+            FileTree.upsertFileLocally(newFileObj);
+            await handleFileSelected(newFileObj);
+            UI.hideGlobalLoader();
+            Toast.show(`🎉 文档 [${fileName}] 创建并保存成功！`, 'success');
+
+            // 后台延迟刷新一次完整目录以保持云端对齐
+            setTimeout(() => FileTree.load(), 3000);
         } catch (error) {
             Toast.show(`创建失败: ${error.message}`, 'error');
-            UI.statusEl.innerHTML = '';
             UI.hideGlobalLoader();
+        }
+    });
+}
+
+// ==========================================
+// 🌟 屏幕底部正中 [➕] 展开式圆形快捷按钮组 & 未保存新文档提醒面板调度
+// ==========================================
+function setupFloatingQuickActions() {
+    const dock = document.getElementById('unidoc-fab-dock');
+    const mainTrigger = document.getElementById('fab-main-trigger');
+    const imgModalEl = document.getElementById('insertImageModal');
+    const videoModalEl = document.getElementById('insertVideoModal');
+    const draftAlertModalEl = document.getElementById('unsavedDraftModal');
+
+    const imgModal = imgModalEl ? new bootstrap.Modal(imgModalEl) : null;
+    const videoModal = videoModalEl ? new bootstrap.Modal(videoModalEl) : null;
+
+    const closeFabDock = () => dock?.classList.remove('is-open');
+
+    // 点击底部正中 [➕] 主按钮：展开 / 收起上方 3 枚圆形子按钮
+    mainTrigger?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        dock?.classList.toggle('is-open');
+    });
+
+    // 点击页面其他空白区域时自动收起子按钮菜单
+    document.addEventListener('click', (e) => {
+        if (dock && dock.classList.contains('is-open') && !dock.contains(e.target)) {
+            closeFabDock();
+        }
+    });
+
+    // 子按钮 1：插入新内容 Block
+    document.getElementById('fab-add-block')?.addEventListener('click', () => {
+        closeFabDock();
+        if (typeof EditorManager !== 'undefined' && typeof EditorManager.appendNewContentBlock === 'function') {
+            EditorManager.appendNewContentBlock();
+        }
+    });
+
+    // 子按钮 2：插入图片 Block
+    window.openInsertImageModal = () => {
+        closeFabDock();
+        const urlInput = document.getElementById('input-external-img-url');
+        const capInput = document.getElementById('input-external-img-caption');
+        if (urlInput) urlInput.value = '';
+        if (capInput) capInput.value = '';
+        imgModal?.show();
+    };
+
+    document.getElementById('fab-add-image')?.addEventListener('click', () => {
+        window.openInsertImageModal();
+    });
+
+    document.getElementById('btn-modal-upload-local-img')?.addEventListener('click', () => {
+        imgModal?.hide();
+        if (typeof ClipboardManager !== 'undefined' && typeof ClipboardManager.openLocalImagePicker === 'function') {
+            ClipboardManager.openLocalImagePicker();
+        }
+    });
+
+    document.getElementById('btn-confirm-external-img')?.addEventListener('click', () => {
+        const url = document.getElementById('input-external-img-url')?.value.trim();
+        const cap = document.getElementById('input-external-img-caption')?.value.trim();
+        if (!url) return Toast.show('请粘贴有效的外部图片链接 (URL)', 'warning');
+        imgModal?.hide();
+        if (typeof EditorManager !== 'undefined' && typeof EditorManager.insertExternalImageBlock === 'function') {
+            EditorManager.insertExternalImageBlock(url, cap);
+        }
+    });
+
+    // 子按钮 3：插入视频 Block
+    document.getElementById('fab-add-video')?.addEventListener('click', () => {
+        closeFabDock();
+        const vUrl = document.getElementById('input-external-video-url');
+        const vCap = document.getElementById('input-external-video-caption');
+        if (vUrl) vUrl.value = '';
+        if (vCap) vCap.value = '';
+        videoModal?.show();
+        setTimeout(() => vUrl?.focus(), 200);
+    });
+
+    document.getElementById('btn-confirm-external-video')?.addEventListener('click', () => {
+        const url = document.getElementById('input-external-video-url')?.value.trim();
+        const cap = document.getElementById('input-external-video-caption')?.value.trim();
+        if (!url) return Toast.show('请粘贴外部视频链接', 'warning');
+        videoModal?.hide();
+        if (typeof EditorManager !== 'undefined' && typeof EditorManager.insertExternalVideoBlock === 'function') {
+            EditorManager.insertExternalVideoBlock(url, cap);
+        }
+    });
+
+    // 🌟 绑定“未保存新文档提醒消息面板”动作
+    document.getElementById('btn-draft-alert-save')?.addEventListener('click', () => {
+        if (draftAlertModalEl) bootstrap.Modal.getInstance(draftAlertModalEl)?.hide();
+        window.openNewFileModalWithDraft();
+    });
+
+    document.getElementById('btn-draft-alert-discard')?.addEventListener('click', () => {
+        if (draftAlertModalEl) bootstrap.Modal.getInstance(draftAlertModalEl)?.hide();
+        AppState.hasUnsavedHomeDraft = false;
+        AppState.pendingDraftContent = null;
+        AppState.isDirty = false;
+        if (AppState.pendingSwitchTargetFile) {
+            const target = AppState.pendingSwitchTargetFile;
+            AppState.pendingSwitchTargetFile = null;
+            handleFileSelected(target);
         }
     });
 }
@@ -356,7 +588,6 @@ function setupCommandPalette() {
     searchInput.addEventListener('input', (e) => renderCommands(e.target.value));
 }
 
-// 🌟 绑定排版设置与 85% 占屏沉浸式阅读器弹窗 (支持 白/淡黄/纯黑 三色背景切换)
 function bindTypographyEvents() {
     const fontSlider = document.getElementById('input-font-size');
     const fontDisplay = document.getElementById('font-size-display');
@@ -399,7 +630,6 @@ function bindTypographyEvents() {
         });
     }
 
-    // 🌟 85% 占屏沉浸式阅读器 Modal 控制逻辑
     const toggleBtn = document.getElementById('btn-toggle-preview');
     const readerModalEl = document.getElementById('readerModal');
     const readerBox = document.getElementById('reader-modal-box');
@@ -427,7 +657,7 @@ function bindTypographyEvents() {
             const html = typeof Connector !== 'undefined' ? Connector.execute('TOGGLE_PREVIEW', true) : '';
             if (readerPreview) readerPreview.innerHTML = html || '<p class="text-muted">暂无内容</p>';
             if (readerTitle) {
-                const fileName = AppState.currentFilePath ? AppState.currentFilePath.replace('notes/', '') : '未命名笔记';
+                const fileName = AppState.currentFilePath ? AppState.currentFilePath.replace('notes/', '') : '首页速记预览';
                 readerTitle.innerText = fileName;
             }
             readerModal.show();
@@ -435,15 +665,13 @@ function bindTypographyEvents() {
     }
 }
 
-// ==========================================
-// 初始化生命周期
-// ==========================================
 async function initApp() {
     ThemeManager.init();
     setupNewFileLogic();
     setupRenameLogic();
     setupSidebarResizer();
     setupCommandPalette();
+    setupFloatingQuickActions();
 
     TokenModal.init(async () => {
         if (typeof SettingsManager !== 'undefined') await SettingsManager.init();
@@ -452,16 +680,10 @@ async function initApp() {
     
     FileTree.init(handleFileSelected, handleDeleteFile, window.handleRenameFile);
     
-    // 1. 先等待核心原生画布引擎初始化完毕
     if (typeof EditorManager !== 'undefined') await EditorManager.init();
     if (typeof SyncManager !== 'undefined') await SyncManager.init();
+    if (typeof Connector !== 'undefined') Connector.init(EditorManager);
     
-    // 2. 中间件接管引擎
-    if (typeof Connector !== 'undefined') {
-        Connector.init(EditorManager);
-    }
-    
-    // 3. 绑定排版与 85% 沉浸式阅读弹窗事件
     bindTypographyEvents();
     
     if (typeof CharPicker !== 'undefined') {
@@ -474,7 +696,7 @@ async function initApp() {
     if (typeof ExportManager !== 'undefined') ExportManager.init();
     if (typeof GarbageCollector !== 'undefined') GarbageCollector.init();
     
-    // 🌟 Android + Gboard 虚拟键盘防黑块与防遮挡引擎
+    // Android + Gboard 虚拟键盘防黑块与防遮挡引擎
     if (window.visualViewport) {
         let rafId = null;
         const syncViewportWithKeyboard = () => {
@@ -485,14 +707,12 @@ async function initApp() {
                 document.body.style.height = vv.height + 'px';
                 document.body.style.width = vv.width + 'px';
 
-                // 强制锁死底层视口偏移为 0，防止切换文章后首次点开 Gboard 把图层顶出黑色真空区
                 if (window.scrollY !== 0 || document.documentElement.scrollTop !== 0) {
                     window.scrollTo(0, 0);
                     document.documentElement.scrollTop = 0;
                     document.body.scrollTop = 0;
                 }
 
-                // 若当前有正在编辑的原生段落块，确保键盘弹起后光标所在的块平滑浮现到可视区上方
                 if (typeof EditorManager !== 'undefined' && EditorManager.activeBlock && EditorManager.hasFocus()) {
                     EditorManager.activeBlock.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                 }
@@ -503,23 +723,30 @@ async function initApp() {
         syncViewportWithKeyboard();
     }
 
+    // 🌟 监听画布内容变更：若已打开文档则走 SyncManager 实时同步；若在首页未打开任何文档，则自动激活“新草稿 · 点击保存”状态！
     if (typeof EditorManager !== 'undefined') {
-    EditorManager.onChange((latestContent) => {
-        if (!AppState.currentFilePath) return;
-        if (typeof SyncManager !== 'undefined') {
-            SyncManager.onLocalEdit(latestContent);
-        } else if (!AppState.isDirty) {
-            UI.setUnsaved();
-        }
-    });
-}
+        EditorManager.onChange((latestContent) => {
+            if (AppState.currentFilePath) {
+                if (typeof SyncManager !== 'undefined') {
+                    SyncManager.onLocalEdit(latestContent);
+                } else if (!AppState.isDirty) {
+                    UI.setUnsaved();
+                }
+            } else {
+                const hasText = (EditorManager.canvas?.textContent || '').trim().length > 0;
+                const hasMedia = Boolean(EditorManager.canvas?.querySelector('img, video, iframe'));
+                if (hasText || hasMedia) {
+                    UI.setHomeDraftReady();
+                } else {
+                    UI.setSaved();
+                }
+            }
+        });
+    }
 
-    document.getElementById('btn-save').addEventListener('click', saveCurrentFile);
-    document.getElementById('save-status')?.addEventListener('click', saveCurrentFile); // 🌟 放在这里！
-    document.getElementById('btn-settings').addEventListener('click', () => {
-        TokenModal.show();
-    });
-    document.getElementById('btn-settings').addEventListener('click', () => {
+    document.getElementById('btn-save')?.addEventListener('click', saveCurrentFile);
+    document.getElementById('btn-settings')?.addEventListener('click', (e) => {
+        e.preventDefault();
         TokenModal.show();
     });
 

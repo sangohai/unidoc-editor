@@ -1,41 +1,34 @@
 ---
-title: UniDoc Editor 系统架构蓝图 (V2.4.6 Decoupled-Vault & LLM-Ready 架构)
+title: UniDoc Editor 系统架构蓝图 (V2.6.2 A/B/C 三层管线与多媒体速记完全体)
 project: UniDoc Editor
-current_snapshot: v2.4.6-ux-polished
+current_snapshot: v2.6.2-multimedia-complete
 architecture: Serverless Frontend-Only PWA (App Code Repo + Dedicated Notes Data Repo)
-core_engine: Native HTML5 Block Canvas (<article> + ContentEditable Blocks + 120FPS Pointer Drag)
+core_engine: 3-Tier Native Block Engine (Layer A Text Sanitizer -> Layer B Native Tags -> Layer C JS & LLM Controller)
 state_management: Middleware Bus (connector.js)
-sync_engine: Google Keep Style (IndexedDB Local-First + 10s Smart Heartbeat + Block-Level Timestamp Merge + Smart Sync Pill)
-media_engine: HTML5 Canvas Auto-Compression (<=2MB Freemium Cap) + Direct GitHub API Base64 Hydration
+sync_engine: Google Keep Style (IndexedDB Local-First + 10s Smart Heartbeat + 0-100% Fluid Progress Sync Pill)
+media_engine: HTML5 Canvas Auto-Compression (<=2MB Freemium Cap) + External Image/Video Blocks (MP4/YouTube/Bilibili)
 ---
 
-# 🧩 一、 系统全局架构与模块职责 (Single Source of Truth)
+# 🧩 一、 系统全局架构与三层内核模型 (Single Source of Truth)
 
-## 1. 运行环境与双仓库分离铁律
-- **零构建依赖**：严禁引入 Vite、Webpack、NPM 等重型构建工具；全部采用 Vanilla JS (ES6+) + 原生 DOM API，通过 `index.html` 原生 `<script>` 挂载。
-- **双仓库物理分离 (Code & Data Decoupling)**：
-  - **应用代码仓 (`unidoc-editor`)**：部署 GitHub Pages PWA，通过 `.gitignore` 永久屏蔽 `notes/`。
-  - **私人数据仓 (`unidoc-notes`)**：独立存储 `notes/*.md`、`notes/.unidoc-settings.json` 与 `notes/images/*`，赋予完整数字资产主权与跨应用（含未来 LLM 管道）复用能力。
-- **总线隔离铁律**：UI 层禁止直接调用 `EditorManager` API，统一经由 `Connector.execute(action, payload)` 下发。
-- **三大护城河黑科技（严禁篡改）**：
-  1. **PWA 开发自毁防御 (`main.js`)**：侦测到 `localhost` / `127.0.0.1` 自动注销全部 Service Worker，彻底隔离 Live Server 幽灵缓存。
-  2. **移动端 Gboard 虚拟键盘防黑块引擎 (`main.js` & `style.css`)**：`interactive-widget=resizes-content` + `visualViewport` 动态锁定高度并归零底层滚动偏移，`html, body` 绑定主题底色与 `overscroll-behavior: none`。
-  3. **动态侧边栏记忆拖拽 (`main.js` & `style.css`)**：`#sidebar-resizer` 拖拽宽度记忆与双击复原。
+## 1. 核心三层解耦内核 (`editor.js`)
+- **Layer A [基础层：文字预处理净水管道 (`TextFoundation`)]**：
+  - 任何文字进入画布前，统一经由 `_sanitizePlainText()`、`_cleanBlockInnerHtml()` 与 `_isNodeEffectivelyEmpty()` 处理。
+  - 自动剥离零宽隐形追踪字符 (`\u200B-\u200D\uFEFF`)、异常不换行空格 (`\u00A0` / `&nbsp;`)、首尾冗余 `<br>` 及无效幽灵空块，产出 100% 纯净的文字底座。
+- **Layer B [表现层：原生 `<tags>` 双向叠加引擎 (`TagPresentation`)]**：
+  - **块级内容标签 (L2 Blocks)**：
+    - `<p>` (普通段落)、`<h1>~<h5>` (五级章节标题)、`<details><summary>` (原生折叠收纳块)、`<blockquote>` (引用灵感块)、`<ul>/<ol>` (列表块)、`<pre><code>` (纵向 `pre-wrap` 无损代码/Mermaid 结构块)。
+    - **多媒体图片块**：`<figure data-image-tier="standard"><img src="..." data-src="..."><figcaption>图注</figcaption></figure>`（支持本地/手机相册上传 `<=2MB` 自动压缩 + 外部图片 URL 直链）。
+    - **多媒体视频块**：`<figure data-media-type="video" data-video-url="..."><video|iframe ...><figcaption>视频笔记</figcaption></figure>`（智能识别 `.mp4/.webm` 原生直链及 YouTube / Bilibili / Vimeo 16:9 响应式内嵌播放器）。
+  - **行内修饰标签 (L3 Inline Tags)**：
+    - `<strong>`, `<em>`, `<code>`（支持再次点击自动剥离标签的双向 Toggle 开关）、`<a href="...">`。
+    - `<mark>`（顶部工具栏全圆形 UI 荧光笔调色盘：5 色圆形预设 + 圆形自定义颜色拾取器 + 已选颜色圆形预览 + 一键清除高亮）。
+- **Layer C [控制层：JS 交互调度与 LLM 块级输出 (`BlockController`)]**：
+  - **移动端 Android 系统 `{剪切|复制}` 菜单防遮挡黑科技**：点击荧光笔瞬间调用 `lockSelectionAndDismissNativeMenu()`，将选区锁入 `_lockedMarkRange` 快照并主动释放原生水滴驱散 Android 系统悬浮框。
+  - **底部正中 `[➕]` 展开式圆形快捷舱 (`#unidoc-fab-dock`)**：平时仅在屏幕底部正中悬浮 1 枚 `[➕]` 按钮（彻底避开段落右下角 `⠿` 拖拽锚点），点击后弹性展开 `[段落 Block]`、`[🖼️ 图片 Block]`、`[🎬 视频 Block]` 3 枚圆形子按钮。
+  - **120FPS 块级拖拽物理引擎**：右下角专属 `⠿` 锚点、按住 0ms 凸起浓缩为 72px 名片、18px 指尖高敏连续换位、天地双锁防越界。
+  - **面向 LLM 的单块提取接口**：`getActiveBlockPayload()` 一键提取任意块的 `{ blockId, tag, cleanText, rawHtml }`。
 
-## 2. 原生 HTML Tags 三层容器架构 (`editor.js`)
-- **L1 终极画布容器**：`<article id="unidoc-canvas" class="unidoc-canvas">`。
-- **L2 块级内容标签 (Content Blocks)**：携带 `data-block-id="b-xxx"` 与 `data-updated="timestamp"`（天然支持独立提取投喂给 LLM）：
-  - 普通段落块：`<p>`（段内 1 次 `Enter` 自然 `<br>` 换行，`Ctrl+Enter` 新建块）
-  - 五级章节标题块：`<h1>`, `<h2>`, `<h3>`, `<h4>`, `<h5>`
-  - 折叠收纳块：`<details open><summary>标题</summary><div class="details-body">正文</div></details>`
-  - 媒体图片块：`<figure data-image-tier="standard"><img src="..." data-src="images/xxx.png"><figcaption>图注</figcaption></figure>`
-  - 引用灵感块：`<blockquote>`
-  - 清单列表块：`<ul>` / `<ol>` + `<li>`
-  - 纯文本/Mermaid/代码块：`<pre><code>`（采用 `textContent` 无损提取换行 + `white-space: pre-wrap` 从上到下自然纵向结构显示，无横向挤压或滚动条，完美保存纯文本结构供 LLM 读取）。
-- **L3 行内修饰标签 (Inline Tags)**：
-  - `<strong>` (加粗)、`<em>` (斜体)、`<mark style="background-color:...">` (原生 5 色预设 + `<input type="color">` 自由拾取 + 一键清除高亮)、`<code>`、`<a href="...">`。
-
-## 3. Google Keep 级跨设备同步架构 (`syncManager.js` & `settingsManager.js`)
-- **智能动态同步胶囊 (`#btn-save` 方案 A)**：将状态指示与手动保存合体，平时低调显示 `☁️ 已自动同步` 消除保存焦虑；编辑态亮起琥珀色 `⚡ 已存本地 · 点击同步`。
-- **本地优先 + 前台 10 秒智能心跳**：250ms 落盘 IndexedDB (`UniDocKeepDB`)；失焦 1 秒 / 停顿 3.5 秒 / 切后台自动推云端；前台每 10 秒智能心跳同时同步【当前文档内容】与【左侧文件列表星标置顶状态】。
-- **409 冲突自愈**：文档冲突基于 `data-block-id` 与 `data-updated` 块级时间戳无感合并；`.unidoc-settings.json` 冲突自动拉取最新 SHA 重试。
+## 2. 首页速记建档流与全量实时同步 (`main.js` & `syncManager.js` & `fileTree.js`)
+- **首页零门槛速记流**：刚打开应用在首页预留 Block 输入/粘贴内容后，顶栏胶囊变为 `📝 新草稿 · 点击保存`；点击胶囊保存时自动提取首行文字作为推荐文件名弹出命名与格式选择框 (`#newFileModal`)；若未保存直接点击左侧切换其他文档，自动弹出醒目的 `#unsavedDraftModal` 消息面板提醒命名保存。
+- **新建文档 0 延迟上榜与跨端目录同步 (`fileTree.js`)**：本机新建文档通过 `upsertFileLocally()` 0ms 注入左侧列表并高亮（免疫 GitHub 目录索引延迟）；前台 10 秒智能心跳同时同步【当前文档内容】、【星标置顶状态】与【新建/删除文档目录树】。

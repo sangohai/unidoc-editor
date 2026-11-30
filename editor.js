@@ -1,9 +1,9 @@
-// editor.js - 原生 HTML5 Block Canvas 核心引擎 (v2.1.10 右下角 0延迟凸起拖拽版)
+// editor.js - 原生 HTML5 Block Canvas 核心引擎 (v2.5.3 跟随菜单内嵌直觉式多色荧光笔版)
 const EditorManager = {
     container: null,
     canvas: null,
     blockToolbar: null,
-    cornerDragHandle: null, // 🌟 右下角专属 ⠿ 拖拽锚点
+    cornerDragHandle: null,
     activeBlock: null,
     draggedBlock: null,
 
@@ -12,8 +12,15 @@ const EditorManager = {
     autoScrollRaf: null,
     autoScrollSpeed: 0,
     lastPointerY: 0,
+    _dragAnchorY: 0,
+    _dragAnchorScroll: 0,
+    _prevPointerY: 0,
+    _moveDir: 0,
+    _lastSwapTime: 0,
 
+    // 光标记忆锁 (支持 PC 鼠标与移动端水滴选区)
     lastSavedRange: null,
+    _lastNonEmptyTime: 0,
 
     currentLanguage: 'markdown',
     syntaxTheme: 'default',
@@ -44,11 +51,11 @@ const EditorManager = {
         this.canvas.className = 'unidoc-canvas mx-auto';
         this.container.appendChild(this.canvas);
 
-        // 2. 创建顶部跟随胶囊 & 右下角专属 ⠿ 拖拽锚点
+        // 2. 创建顶部跟随胶囊 (含内嵌多色荧光笔菜单) & 右下角专属 ⠿ 拖拽锚点
         this._createBlockControlPill();
         this._createCornerDragHandle();
 
-        // 3. 绑定全局原生事件流
+        // 3. 绑定 C 层全局控制事件流
         this._bindCanvasEvents();
 
         // 4. 初始化默认空段落块
@@ -57,6 +64,586 @@ const EditorManager = {
         window.EditorManager = this;
     },
 
+    // =========================================================================
+    // 🧱 [Layer A - 基础层]：文字内容预处理与净水管道 (Text Sanitization Foundation)
+    // =========================================================================
+    _sanitizePlainText(rawStr) {
+        if (typeof rawStr !== 'string') return '';
+        return rawStr
+            .replace(/[\u200B-\u200D\uFEFF\u202A-\u202E]/g, '')
+            .replace(/\u00A0/g, ' ')
+            .replace(/\r\n/g, '\n');
+    },
+
+    _cleanBlockInnerHtml(htmlStr) {
+        if (typeof htmlStr !== 'string') return '';
+        return htmlStr
+            .replace(/[\u200B-\u200D\uFEFF\u202A-\u202E]/g, '')
+            .replace(/^(?:\s|&nbsp;|<br\s*\/?>)+/i, '')
+            .replace(/(?:\s|&nbsp;|<br\s*\/?>)+$/i, '')
+            .replace(/(?:<br\s*\/?>\s*){3,}/gi, '<br><br>');
+    },
+
+    _isNodeEffectivelyEmpty(node) {
+        if (!node) return true;
+        if (node.nodeType === Node.TEXT_NODE) {
+            return node.textContent.replace(/[\u200B-\u200D\uFEFF\u00A0\s]/g, '') === '';
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) return true;
+        const tag = node.tagName.toLowerCase();
+        if (tag === 'img' || tag === 'figure' || tag === 'hr' || tag === 'iframe') return false;
+        if (node.querySelector && node.querySelector('img, svg, video, iframe')) return false;
+        const pureText = (node.textContent || '').replace(/[\u200B-\u200D\uFEFF\u00A0\s]/g, '');
+        return pureText.length === 0;
+    },
+
+    sanitizeFormat() {
+        if (!this.canvas || this.isReadOnly) return;
+        const blocks = Array.from(this.canvas.querySelectorAll('.unidoc-block'));
+        let removedCount = 0;
+
+        blocks.forEach(b => {
+            const tag = b.tagName.toLowerCase();
+            if (tag === 'figure') return;
+            if (this._isNodeEffectivelyEmpty(b) && this.canvas.children.length > 1) {
+                b.remove();
+                removedCount++;
+            } else if (tag === 'pre') {
+                const codeEl = b.querySelector('code');
+                if (codeEl) codeEl.textContent = this._sanitizePlainText(codeEl.textContent);
+            } else {
+                b.innerHTML = this._cleanBlockInnerHtml(b.innerHTML);
+            }
+        });
+
+        this.hideBlockControls();
+        this._triggerChange();
+        Toast.show(`🧼 A层文字净水完成！(已清除隐形编码与 ${removedCount} 个无效空块)`, 'success');
+    },
+
+    optimizePrompt() {
+        if (!this.canvas || this.isReadOnly) return;
+        const stopWordsRegex = /(请帮我|帮我|麻烦你|能不能|可不可以|请|的|了|啊|呢|吧|一下|那个|这个)/g;
+        const targets = this.activeBlock ? [this.activeBlock] : Array.from(this.canvas.querySelectorAll('.unidoc-block'));
+        targets.forEach(b => {
+            if (b.tagName.toLowerCase() !== 'figure') {
+                b.innerHTML = this._cleanBlockInnerHtml(b.innerHTML.replace(stopWordsRegex, ''));
+            }
+        });
+        this._triggerChange();
+        Toast.show('✨ Prompt 提纯完成！', 'success');
+    },
+
+    // =========================================================================
+    // 🎨 [Layer B - 表现层]：原生 HTML <tags> 叠加与双向剥离引擎
+    // =========================================================================
+    createBlockElement(tagName = 'p', innerContent = '', blockId = null, updatedTime = null) {
+        const tag = tagName.toLowerCase();
+        const id = blockId || this._genBlockId();
+        const updated = updatedTime || Date.now().toString();
+        let el;
+
+        if (tag === 'details') {
+            el = document.createElement('details');
+            el.setAttribute('open', '');
+            const summary = document.createElement('summary');
+            summary.setAttribute('contenteditable', String(!this.isReadOnly));
+            summary.innerHTML = innerContent.summary || '点击展开/折叠标题';
+            
+            const body = document.createElement('div');
+            body.className = 'details-body';
+            body.setAttribute('contenteditable', String(!this.isReadOnly));
+            body.innerHTML = innerContent.body || '<p>在此输入折叠收纳的详细内容...</p>';
+
+            el.appendChild(summary);
+            el.appendChild(body);
+
+            } else if (tag === 'video-figure') {
+            // 🌟 原生视频媒体块 <figure data-media-type="video"> (支持 MP4/WebM 直链 + YouTube/B站响应式内嵌播放)
+            el = document.createElement('figure');
+            el.setAttribute('contenteditable', 'false');
+            el.setAttribute('data-media-type', 'video');
+            const rawUrl = (innerContent.url || '').trim();
+            if (rawUrl) el.setAttribute('data-video-url', rawUrl);
+
+            const embedInfo = this._parseVideoEmbedInfo(rawUrl);
+            if (embedInfo.type === 'iframe') {
+                const ratioWrap = document.createElement('div');
+                ratioWrap.className = 'ratio ratio-16x9 rounded overflow-hidden shadow-sm';
+                const iframe = document.createElement('iframe');
+                iframe.src = embedInfo.src;
+                iframe.setAttribute('allowfullscreen', 'true');
+                iframe.setAttribute('loading', 'lazy');
+                iframe.style.border = '0';
+                ratioWrap.appendChild(iframe);
+                el.appendChild(ratioWrap);
+            } else {
+                const video = document.createElement('video');
+                video.src = embedInfo.src;
+                video.controls = true;
+                video.preload = 'metadata';
+                video.className = 'w-100 rounded shadow-sm';
+                video.style.maxHeight = '460px';
+                el.appendChild(video);
+            }
+
+            const caption = document.createElement('figcaption');
+            caption.setAttribute('contenteditable', String(!this.isReadOnly));
+            caption.innerHTML = innerContent.caption || '添加视频笔记或注释...';
+            el.appendChild(caption);
+
+        } else if (tag === 'figure') {
+            el = document.createElement('figure');
+            el.setAttribute('contenteditable', 'false');
+            el.setAttribute('data-image-tier', 'standard');
+            const img = document.createElement('img');
+            const rawDataSrc = innerContent.dataSrc || innerContent.src || '';
+            if (rawDataSrc) img.setAttribute('data-src', rawDataSrc);
+            img.alt = innerContent.alt || '图片';
+            img.className = 'img-fluid rounded shadow-sm';
+
+            const cacheRef = (typeof ClipboardManager !== 'undefined') ? ClipboardManager.imageCache : {};
+            const cleanRelPath = rawDataSrc.replace(/^notes\//, '');
+
+            if (cleanRelPath && cacheRef[cleanRelPath]) {
+                img.src = cacheRef[cleanRelPath];
+            } else if (rawDataSrc && cacheRef[rawDataSrc]) {
+                img.src = cacheRef[rawDataSrc];
+            } else if (rawDataSrc.startsWith('data:') || rawDataSrc.startsWith('http')) {
+                img.src = rawDataSrc;
+            } else if (cleanRelPath.startsWith('images/')) {
+                img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+                (async () => {
+                    try {
+                        const data = await GitHubAPI._request(`/contents/notes/${cleanRelPath}?t=${Date.now()}`);
+                        if (data && data.content) {
+                            const ext = cleanRelPath.split('.').pop().toLowerCase() || 'png';
+                            const mime = (ext === 'jpg' || ext === 'jpeg') ? 'image/jpeg' : (ext === 'gif' ? 'image/gif' : (ext === 'webp' ? 'image/webp' : 'image/png'));
+                            const fullDataUrl = `data:${mime};base64,${data.content.replace(/\s+/g, '')}`;
+                            cacheRef[cleanRelPath] = fullDataUrl;
+                            img.src = fullDataUrl;
+                        }
+                    } catch (err) {
+                        console.warn('从独立数据仓库加载图片失败:', err.message);
+                    }
+                })();
+            } else {
+                img.src = innerContent.src || rawDataSrc;
+            }
+
+            const caption = document.createElement('figcaption');
+            caption.setAttribute('contenteditable', String(!this.isReadOnly));
+            caption.innerHTML = innerContent.caption || '添加图片注释...';
+
+            el.appendChild(img);
+            el.appendChild(caption);
+        } else if (tag === 'pre') {
+            el = document.createElement('pre');
+            const code = document.createElement('code');
+            code.setAttribute('contenteditable', String(!this.isReadOnly));
+            code.textContent = typeof innerContent === 'string' ? this._sanitizePlainText(innerContent) : '';
+            el.appendChild(code);
+        } else if (tag === 'ul' || tag === 'ol') {
+            el = document.createElement(tag);
+            el.setAttribute('contenteditable', String(!this.isReadOnly));
+            if (typeof innerContent === 'string' && innerContent.includes('<li')) {
+                el.innerHTML = innerContent;
+            } else {
+                const lines = (typeof innerContent === 'string' ? innerContent : '列表项').split(/<br\s*\/?>|\n/).filter(Boolean);
+                el.innerHTML = lines.length ? lines.map(l => `<li>${l}</li>`).join('') : '<li>列表项</li>';
+            }
+        } else {
+            const validTags = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'blockquote'];
+            const finalTag = validTags.includes(tag) ? tag : 'p';
+            el = document.createElement(finalTag);
+            el.setAttribute('contenteditable', String(!this.isReadOnly));
+            el.innerHTML = typeof innerContent === 'string' ? innerContent : '';
+        }
+
+        el.classList.add('unidoc-block');
+        el.setAttribute('data-block-id', id);
+        el.setAttribute('data-updated', updated);
+        return el;
+    },
+
+    convertBlockTag(block, targetTag) {
+        if (!block || block.tagName.toLowerCase() === targetTag) return;
+        const oldId = block.getAttribute('data-block-id');
+        let plainHTML = '';
+
+        const currentTag = block.tagName.toLowerCase();
+        if (currentTag === 'details') {
+            const sum = block.querySelector('summary')?.innerHTML || '';
+            const body = block.querySelector('.details-body')?.innerHTML || '';
+            plainHTML = `${sum}<br>${body}`;
+        } else if (currentTag === 'pre') {
+            plainHTML = (block.querySelector('code')?.textContent || block.textContent).replace(/\n/g, '<br>');
+        } else if (currentTag === 'ul' || currentTag === 'ol') {
+            plainHTML = Array.from(block.querySelectorAll('li')).map(li => li.innerHTML).join('<br>');
+        } else {
+            plainHTML = block.innerHTML;
+        }
+
+        let newBlock;
+        if (targetTag === 'details') {
+            const parts = plainHTML.split(/<br\s*\/?>|\n/);
+            const firstLine = parts.shift() || '折叠标题';
+            const restBody = parts.join('<br>') || '在此输入折叠内容...';
+            newBlock = this.createBlockElement('details', { summary: firstLine, body: restBody }, oldId);
+        } else if (targetTag === 'pre') {
+            const temp = document.createElement('div');
+            temp.innerHTML = plainHTML;
+            temp.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+            newBlock = this.createBlockElement('pre', temp.textContent, oldId);
+        } else {
+            newBlock = this.createBlockElement(targetTag, plainHTML, oldId);
+        }
+
+        block.replaceWith(newBlock);
+        this._focusBlock(newBlock, false);
+        this._updatePillPosition(newBlock);
+        this._triggerChange();
+    },
+
+    applyMarkdownFormat(formatType) {
+        return this.applyTagEffect(formatType);
+    },
+
+    applyTagEffect(formatType) {
+        if (this.isReadOnly) return;
+
+        if (['h1', 'h2', 'h3', 'h4', 'h5', 'p', 'blockquote'].includes(formatType)) {
+            const targetBlock = this.activeBlock || this.canvas.lastElementChild;
+            if (targetBlock) {
+                const currentTag = targetBlock.tagName.toLowerCase();
+                this.convertBlockTag(targetBlock, currentTag === formatType ? 'p' : formatType);
+            }
+            return;
+        }
+
+        if (formatType === 'details') {
+            const newDetails = this.createBlockElement('details', {
+                summary: '点击展开/折叠标题',
+                body: '<p>在此输入折叠收纳内容...</p>'
+            });
+            if (this.activeBlock) this.activeBlock.after(newDetails);
+            else this.canvas.appendChild(newDetails);
+            this._focusBlock(newDetails, false);
+            this._triggerChange();
+            return;
+        }
+
+        if (formatType === 'image') {
+            if (typeof window.openInsertImageModal === 'function') {
+                window.openInsertImageModal();
+            } else if (typeof ClipboardManager !== 'undefined' && typeof ClipboardManager.openLocalImagePicker === 'function') {
+                ClipboardManager.openLocalImagePicker();
+            }
+            return;
+        }
+
+        if (formatType === 'mark') {
+            this.applyHighlightColor('#ffe58f');
+            return;
+        }
+
+        this._restoreSavedRange();
+        const selection = window.getSelection();
+        if (!selection || selection.rangeCount === 0) {
+            return Toast.show('请先在段落内选择文字或放置光标', 'info');
+        }
+        const range = selection.getRangeAt(0);
+        if (!this.canvas.contains(range.commonAncestorContainer)) return;
+
+        const selectedText = this._sanitizePlainText(range.toString());
+
+        if (formatType === 'code' && (selectedText.includes('\n') || !selectedText)) {
+            const codeBlock = this.createBlockElement('pre', selectedText || '// 在此输入代码');
+            if (this.activeBlock) this.activeBlock.after(codeBlock);
+            else this.canvas.appendChild(codeBlock);
+            this._focusBlock(codeBlock, false);
+            this._triggerChange();
+            return;
+        }
+
+        const tagMap = { bold: 'strong', italic: 'em', code: 'code', link: 'a' };
+        const targetInlineTag = tagMap[formatType];
+        if (!targetInlineTag) return;
+
+        const existingParentTag = range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+            ? range.commonAncestorContainer.closest(targetInlineTag)
+            : range.commonAncestorContainer.parentElement?.closest(targetInlineTag);
+
+        if (existingParentTag && this.canvas.contains(existingParentTag) && formatType !== 'link') {
+            const cleanTextNode = document.createTextNode(existingParentTag.textContent);
+            existingParentTag.replaceWith(cleanTextNode);
+            const newRange = document.createRange();
+            newRange.selectNodeContents(cleanTextNode);
+            selection.removeAllRanges();
+            selection.addRange(newRange);
+            this._saveCurrentRange();
+            this._triggerChange();
+            return;
+        }
+
+        let wrapperEl;
+        switch (formatType) {
+            case 'bold':
+                wrapperEl = document.createElement('strong');
+                wrapperEl.textContent = selectedText || '加粗文字';
+                break;
+            case 'italic':
+                wrapperEl = document.createElement('em');
+                wrapperEl.textContent = selectedText || '斜体文字';
+                break;
+            case 'code':
+                wrapperEl = document.createElement('code');
+                wrapperEl.textContent = selectedText || 'code';
+                break;
+            case 'link': {
+                const defaultUrl = existingParentTag ? existingParentTag.getAttribute('href') : 'https://';
+                const href = prompt('请输入超链接 URL (留空可移除链接):', defaultUrl);
+                if (href === null) return;
+                if (href.trim() === '' && existingParentTag) {
+                    existingParentTag.replaceWith(document.createTextNode(existingParentTag.textContent));
+                    this._triggerChange();
+                    return;
+                }
+                if (!href.trim() || href.trim() === 'https://') return;
+                if (existingParentTag) {
+                    existingParentTag.href = href.trim();
+                    this._triggerChange();
+                    return;
+                }
+                wrapperEl = document.createElement('a');
+                wrapperEl.href = href.trim();
+                wrapperEl.target = '_blank';
+                wrapperEl.textContent = selectedText || href.trim();
+                break;
+            }
+            default:
+                return;
+        }
+
+        range.deleteContents();
+        range.insertNode(wrapperEl);
+        range.selectNodeContents(wrapperEl);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        this._saveCurrentRange();
+        this._triggerChange();
+    },
+
+    // 🌟 直觉式荧光笔 <mark> 标注与取消高亮引擎 (先选文字 ➔ 点选颜色标注；选文字 ➔ 点取消高亮还原)
+    lockSelectionAndDismissNativeMenu() {
+        this._saveCurrentRange();
+        if (this.lastSavedRange) {
+            this._lockedMarkRange = this.lastSavedRange.cloneRange();
+        }
+        // 在手机/平板触屏上，一旦选区快照已锁入内存，立即移除浏览器原生水滴选区，迫使 Android 系统立刻收起 {剪切|复制|全选} 悬浮菜单！
+        if (window.innerWidth < 992) {
+            setTimeout(() => {
+                window.getSelection()?.removeAllRanges();
+            }, 10);
+        }
+    },
+
+    // 🌟 直觉式荧光笔 <mark> 标注与取消高亮引擎
+    applyHighlightColor(color = '#ffe58f') {
+        if (this.isReadOnly) return;
+
+        // 优先恢复点击荧光笔按钮瞬间锁死的 _lockedMarkRange 快照
+        if (this._lockedMarkRange && this.canvas.contains(this._lockedMarkRange.commonAncestorContainer)) {
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(this._lockedMarkRange);
+        } else {
+            this._restoreSavedRange();
+        }
+
+        const selection = window.getSelection();
+        if (!selection || selection.rangeCount === 0) {
+            return Toast.show('请先选中需要操作的文字内容', 'info');
+        }
+        const range = selection.getRangeAt(0);
+        if (!this.canvas.contains(range.commonAncestorContainer)) return;
+
+        // 1. 取消高亮 (color === null)
+        if (!color) {
+            const parentMark = range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+                ? range.commonAncestorContainer.closest('mark')
+                : range.commonAncestorContainer.parentElement?.closest('mark');
+
+            if (parentMark && this.canvas.contains(parentMark)) {
+                const textNode = document.createTextNode(parentMark.textContent);
+                parentMark.replaceWith(textNode);
+                this.activeBlock?.normalize();
+                this._lockedMarkRange = null;
+                this._triggerChange();
+                Toast.show('🧹 已取消荧光笔标注', 'info');
+                return;
+            }
+
+            if (!range.collapsed) {
+                const fragment = range.extractContents();
+                const tempDiv = document.createElement('div');
+                tempDiv.appendChild(fragment);
+                const marks = tempDiv.querySelectorAll('mark');
+                if (marks.length > 0) {
+                    marks.forEach(m => m.replaceWith(document.createTextNode(m.textContent)));
+                    const cleanFrag = document.createDocumentFragment();
+                    while (tempDiv.firstChild) cleanFrag.appendChild(tempDiv.firstChild);
+                    range.insertNode(cleanFrag);
+                    this.activeBlock?.normalize();
+                    this._lockedMarkRange = null;
+                    this._triggerChange();
+                    Toast.show('🧹 已取消选中区域的荧光笔标注', 'info');
+                    return;
+                }
+            }
+            return Toast.show('请先选中已高亮的文字再点击取消', 'info');
+        }
+
+        // 2. 如果选中的正好是一段已有的 <mark>（或者光标停在已有的 <mark> 里），直接更换它的荧光颜色
+        const existingMark = range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+            ? range.commonAncestorContainer.closest('mark')
+            : range.commonAncestorContainer.parentElement?.closest('mark');
+
+        if (existingMark && this.canvas.contains(existingMark) && (range.collapsed || existingMark.textContent === range.toString().trim())) {
+            existingMark.style.backgroundColor = color;
+            existingMark.style.color = '#121212';
+            this._saveCurrentRange();
+            this._lockedMarkRange = this.lastSavedRange ? this.lastSavedRange.cloneRange() : null;
+            this._triggerChange();
+            Toast.show('🖍️ 已更新荧光笔颜色', 'success');
+            return;
+        }
+
+        // 3. 对选中的文字进行荧光笔颜色标注
+        const selectedText = this._sanitizePlainText(range.toString());
+        if (!selectedText) {
+            return Toast.show('请先选择文字内容，再点击荧光笔颜色', 'info');
+        }
+
+        const fragment = range.extractContents();
+        const tempDiv = document.createElement('div');
+        tempDiv.appendChild(fragment);
+        tempDiv.querySelectorAll('mark').forEach(m => m.replaceWith(document.createTextNode(m.textContent)));
+
+        const markEl = document.createElement('mark');
+        markEl.style.backgroundColor = color;
+        markEl.style.color = '#121212';
+        while (tempDiv.firstChild) {
+            markEl.appendChild(tempDiv.firstChild);
+        }
+
+        range.insertNode(markEl);
+        range.selectNodeContents(markEl);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        this._saveCurrentRange();
+        this._lockedMarkRange = this.lastSavedRange ? this.lastSavedRange.cloneRange() : null;
+        if (window.innerWidth < 992) {
+            // 涂完色后在手机上同样主动收起原生水滴，保持画面清爽
+            setTimeout(() => window.getSelection()?.removeAllRanges(), 30);
+        }
+        this._triggerChange();
+    },
+
+    // =========================================================================
+    // 🌟 右下角 3 枚圆形快捷按钮专属动作接口 (➕ 文字块 / 🖼️ 图片块 / 🎬 视频块)
+    // =========================================================================
+    appendNewContentBlock() {
+        if (this.isReadOnly || !this.canvas) return;
+        const newBlock = this.createBlockElement('p', '');
+        if (this.activeBlock && this.canvas.contains(this.activeBlock)) {
+            this.activeBlock.after(newBlock);
+        } else {
+            this.canvas.appendChild(newBlock);
+        }
+        newBlock.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        this._focusBlock(newBlock, true);
+        this._triggerChange();
+    },
+
+    insertExternalImageBlock(url, captionText = '') {
+        if (this.isReadOnly || !this.canvas || !url) return;
+        const cleanUrl = this._sanitizePlainText(url).trim();
+        const cleanCap = this._sanitizePlainText(captionText).trim() || '图片注释说明...';
+
+        const figBlock = this.createBlockElement('figure', {
+            src: cleanUrl,
+            dataSrc: cleanUrl,
+            alt: cleanCap,
+            caption: cleanCap
+        });
+
+        if (this.activeBlock && this.canvas.contains(this.activeBlock)) {
+            this.activeBlock.after(figBlock);
+        } else {
+            this.canvas.appendChild(figBlock);
+        }
+        figBlock.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        this._updatePillPosition(figBlock);
+        this._triggerChange();
+        Toast.show('🖼️ 已插入外部图片 Block', 'success');
+    },
+
+    insertExternalVideoBlock(url, captionText = '') {
+        if (this.isReadOnly || !this.canvas || !url) return;
+        const cleanUrl = this._sanitizePlainText(url).trim();
+        const cleanCap = this._sanitizePlainText(captionText).trim() || '视频笔记注释...';
+
+        const videoBlock = this.createBlockElement('video-figure', {
+            url: cleanUrl,
+            caption: cleanCap
+        });
+
+        if (this.activeBlock && this.canvas.contains(this.activeBlock)) {
+            this.activeBlock.after(videoBlock);
+        } else {
+            this.canvas.appendChild(videoBlock);
+        }
+        videoBlock.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        this._updatePillPosition(videoBlock);
+        this._triggerChange();
+        Toast.show('🎬 已创建视频 Block', 'success');
+    },
+
+    // 智能解析外部视频链接 (自动适配 YouTube / Bilibili / Vimeo 内嵌播放器 及 MP4/WebM 原生直链)
+    _parseVideoEmbedInfo(url) {
+        if (!url) return { type: 'video', src: '' };
+
+        // 1. YouTube (youtube.com/watch?v=xxx 或 youtu.be/xxx 或 youtube.com/embed/xxx)
+        const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+        if (ytMatch && ytMatch[1]) {
+            return { type: 'iframe', src: `https://www.youtube.com/embed/${ytMatch[1]}` };
+        }
+
+        // 2. Bilibili B站 (bilibili.com/video/BVxxx)
+        const biliMatch = url.match(/bilibili\.com\/video\/(BV[a-zA-Z0-9]+)/i);
+        if (biliMatch && biliMatch[1]) {
+            return { type: 'iframe', src: `https://player.bilibili.com/player.html?bvid=${biliMatch[1]}&high_quality=1&danmaku=0` };
+        }
+
+        // 3. Vimeo (vimeo.com/123456)
+        const vimeoMatch = url.match(/vimeo\.com\/(\d+)/);
+        if (vimeoMatch && vimeoMatch[1]) {
+            return { type: 'iframe', src: `https://player.vimeo.com/video/${vimeoMatch[1]}` };
+        }
+
+        // 4. 若已经是 embed / player 的 iframe 地址
+        if (url.includes('player.bilibili.com') || url.includes('youtube.com/embed/')) {
+            return { type: 'iframe', src: url };
+        }
+
+        // 5. 默认作为 MP4 / WebM / Ogg 原生 HTML5 <video> 视频流直链处理
+        return { type: 'video', src: url };
+    },
+
+    // =========================================================================
+    // 🎮 [Layer C - 控制层]：JS 交互调度、物理拖拽、分割合并与 LLM 数据提取接口
+    // =========================================================================
     hasFocus() {
         if (!this.canvas) return false;
         return this.canvas.contains(document.activeElement) || document.activeElement === this.canvas;
@@ -64,6 +651,20 @@ const EditorManager = {
 
     onChange(callback) {
         this.onChangeCallback = callback;
+    },
+
+    getActiveBlockPayload(targetBlock = null) {
+        const block = targetBlock || this.activeBlock;
+        if (!block) return null;
+        const tag = block.tagName.toLowerCase();
+        const clone = block.cloneNode(true);
+        clone.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+        return {
+            blockId: block.getAttribute('data-block-id'),
+            tag: tag,
+            cleanText: this._sanitizePlainText(clone.textContent || '').trim(),
+            rawHtml: block.outerHTML
+        };
     },
 
     _triggerChange() {
@@ -81,13 +682,21 @@ const EditorManager = {
         return 'b-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 6);
     },
 
-    _saveCurrentRange() {
+    _saveCurrentRange(fromSelectionChange = false) {
         const sel = window.getSelection();
-        if (sel && sel.rangeCount > 0) {
-            const range = sel.getRangeAt(0);
-            if (this.canvas && this.canvas.contains(range.commonAncestorContainer)) {
-                this.lastSavedRange = range.cloneRange();
+        if (!sel || sel.rangeCount === 0) return;
+        const range = sel.getRangeAt(0);
+        if (!this.canvas || !this.canvas.contains(range.commonAncestorContainer)) return;
+
+        if (range.collapsed && this.lastSavedRange && !this.lastSavedRange.collapsed) {
+            if (!this.hasFocus() || (fromSelectionChange && (Date.now() - (this._lastNonEmptyTime || 0) < 1200))) {
+                return;
             }
+        }
+
+        this.lastSavedRange = range.cloneRange();
+        if (!range.collapsed) {
+            this._lastNonEmptyTime = Date.now();
         }
     },
 
@@ -101,8 +710,14 @@ const EditorManager = {
         return false;
     },
 
+    hideBlockControls() {
+        this.blockToolbar?.classList.add('d-none');
+        this.cornerDragHandle?.classList.add('d-none');
+        this.canvas?.querySelectorAll('.unidoc-block.active-block').forEach(el => el.classList.remove('active-block'));
+    },
+
     // ==========================================
-    // 顶部悬浮块控制胶囊 (已将 ⠿ 移至块右下角，胶囊更紧凑清爽)
+    // 顶部悬浮块控制胶囊 (在【合并】按钮后面直接集成【🖍️ 荧光笔颜色 & 取消高亮】子菜单！)
     // ==========================================
     _createBlockControlPill() {
         const pill = document.createElement('div');
@@ -113,7 +728,7 @@ const EditorManager = {
             <button type="button" class="pill-btn" data-pill-action="up" title="上移此块"><i class="fa-solid fa-arrow-up"></i></button>
             <button type="button" class="pill-btn" data-pill-action="down" title="下移此块"><i class="fa-solid fa-arrow-down"></i></button>
             
-            <!-- 标签类型切换子菜单 -->
+            <!-- 五级标题与标签类型切换子菜单 -->
             <div class="dropdown d-inline-block">
                 <button type="button" class="pill-btn dropdown-toggle" data-bs-toggle="dropdown" title="切换 HTML 标签类型">
                     <span id="pill-current-tag" class="badge bg-primary-subtle text-primary-emphasis" style="font-size:10px;">P</span>
@@ -158,15 +773,18 @@ const EditorManager = {
                 </ul>
             </div>
 
+            <span class="border-end mx-1" style="height: 12px;"></span>
+
             <button type="button" class="pill-btn" data-pill-action="add" title="在下方新建段落块 (Ctrl+Enter)"><i class="fa-solid fa-plus text-success"></i></button>
             <button type="button" class="pill-btn" data-pill-action="delete" title="删除此块"><i class="fa-solid fa-trash-can text-danger"></i></button>
         `;
 
-        pill.addEventListener('mousedown', (e) => {
+        pill.addEventListener('pointerdown', (e) => {
+            this._saveCurrentRange();
             if (!e.target.closest('.dropdown-toggle')) {
                 e.preventDefault();
             }
-        });
+        }, true);
 
         pill.querySelectorAll('[data-pill-action]').forEach(btn => {
             btn.addEventListener('click', (e) => {
@@ -202,8 +820,7 @@ const EditorManager = {
         });
 
         document.getElementById('sidebarOffcanvas')?.addEventListener('show.bs.offcanvas', () => {
-            pill.classList.add('d-none');
-            this.cornerDragHandle?.classList.add('d-none');
+            this.hideBlockControls();
         });
 
         document.addEventListener('hide.bs.modal', () => {
@@ -216,9 +833,6 @@ const EditorManager = {
         this.blockToolbar = pill;
     },
 
-    // ==========================================
-    // 🌟 v2.1.14 真机满速拖拽引擎：解除 smooth 滚动死锁 + 指尖定点连续自动换位
-    // ==========================================
     _createCornerDragHandle() {
         const handle = document.createElement('div');
         handle.id = 'unidoc-corner-drag';
@@ -226,12 +840,6 @@ const EditorManager = {
         handle.setAttribute('contenteditable', 'false');
         handle.title = '按住上下丝滑拖拽此块';
         handle.innerHTML = '<i class="fa-solid fa-grip-vertical"></i>';
-
-        this._dragAnchorY = 0;
-        this._dragAnchorScroll = 0;
-        this._prevPointerY = 0;
-        this._moveDir = 0;
-        this._lastSwapTime = 0;
 
         handle.addEventListener('pointerdown', (e) => {
             if (!this.activeBlock || this.isReadOnly || this.currentLanguage !== 'markdown') return;
@@ -252,19 +860,15 @@ const EditorManager = {
             this._prevPointerY = e.clientY;
             this._moveDir = 0;
 
-            // 🌟 1. 立即给滚动容器加上 container-is-dragging，彻底解除手机端 scroll-behavior: smooth 引起的蜗牛卡顿！
             this.container.classList.add('container-is-dragging');
             this.canvas.classList.add('canvas-is-dragging');
             this.draggedBlock.classList.add('block-lifted-dragging');
             handle.classList.add('is-dragging-handle');
             this.blockToolbar?.classList.add('d-none');
 
-            // 2. 强制刷新一次布局，锁定浓缩后的真实基准坐标
             this._dragAnchorScroll = this.container.scrollTop;
             const rect = this.draggedBlock.getBoundingClientRect();
-            // 让手指稳稳锚定在浓缩卡片的垂直中心偏下位置
-            const naturalCenterY = rect.top + rect.height * 0.65;
-            this._dragAnchorY = naturalCenterY;
+            this._dragAnchorY = rect.top + rect.height * 0.65;
 
             this._updateDragPhysics(e.clientY);
 
@@ -284,7 +888,6 @@ const EditorManager = {
             }
             this.lastPointerY = e.clientY;
 
-            // 🌟 扩大手机端上下边缘自动滚动感应区至 110px，手指无需贴到屏幕玻璃极限边缘即可舒适触发
             const containerRect = this.container.getBoundingClientRect();
             const edgeZone = Math.min(115, containerRect.height * 0.22);
             const distFromTop = e.clientY - containerRect.top;
@@ -292,10 +895,10 @@ const EditorManager = {
 
             if (distFromTop < edgeZone) {
                 const ratio = Math.max(0.15, Math.min(1, (edgeZone - distFromTop) / edgeZone));
-                this.autoScrollSpeed = -Math.round(4 + ratio * ratio * 18); // 4px ~ 22px/帧 平滑加速
+                this.autoScrollSpeed = -Math.round(4 + ratio * ratio * 18);
             } else if (distFromBottom < edgeZone) {
                 const ratio = Math.max(0.15, Math.min(1, (edgeZone - distFromBottom) / edgeZone));
-                this.autoScrollSpeed = Math.round(4 + ratio * ratio * 18);  // 4px ~ 22px/帧 平滑加速
+                this.autoScrollSpeed = Math.round(4 + ratio * ratio * 18);
             } else {
                 this.autoScrollSpeed = 0;
             }
@@ -351,7 +954,6 @@ const EditorManager = {
             if (this.autoScrollSpeed !== 0 && this.container && this.draggedBlock) {
                 const prevScroll = this.container.scrollTop;
                 this.container.scrollTop += this.autoScrollSpeed;
-                // 只要页面还在滚动，即使手指按在屏幕边缘静止不动，也持续触发物理换位检测！
                 if (this.container.scrollTop !== prevScroll) {
                     this._updateDragPhysics(this.lastPointerY);
                 }
@@ -362,7 +964,6 @@ const EditorManager = {
         this.autoScrollRaf = requestAnimationFrame(step);
     },
 
-    // 🌟 v2.1.15 指尖定点换位 + 顶部/底部双重物理边界限位锁（防止无限向上/向下拖出文章）
     _updateDragPhysics(clientY) {
         if (!this.draggedBlock || !this.canvas) return;
 
@@ -371,27 +972,22 @@ const EditorManager = {
         const isFirstBlock = !prev || !prev.classList.contains('unidoc-block');
         const isLastBlock = !next || !next.classList.contains('unidoc-block');
 
-        // 🛡️ 边界锁 1：若已到达第一块或最后一块，立即切断对应方向的边缘自动滚屏
         if (isFirstBlock && this.autoScrollSpeed < 0) this.autoScrollSpeed = 0;
         if (isLastBlock && this.autoScrollSpeed > 0) this.autoScrollSpeed = 0;
 
-        // 1. 决定当前有效的换位方向
         const effectiveDir = this.autoScrollSpeed !== 0
             ? (this.autoScrollSpeed > 0 ? 1 : -1)
             : this._moveDir;
 
         const now = performance.now();
         if (now - this._lastSwapTime >= 75) {
-            // ⬆️ 向上换位
             if (effectiveDir === -1 && !isFirstBlock) {
                 const prevRect = prev.getBoundingClientRect();
                 const threshold = Math.min(24, Math.max(15, prevRect.height * 0.2));
                 if (clientY < (prevRect.bottom - threshold)) {
                     this._flipSwapBlocks(prev, 'before', now);
                 }
-            }
-            // ⬇️ 向下换位
-            else if (effectiveDir === 1 && !isLastBlock) {
+            } else if (effectiveDir === 1 && !isLastBlock) {
                 const nextRect = next.getBoundingClientRect();
                 const threshold = Math.min(24, Math.max(15, nextRect.height * 0.2));
                 if (clientY > (nextRect.top + threshold)) {
@@ -400,31 +996,24 @@ const EditorManager = {
             }
         }
 
-        // 2. 计算跟手位移，并施加【天地双锁（Top & Bottom Boundary Clamping）】
         this.draggedBlock.style.transform = 'none';
         const naturalRect = this.draggedBlock.getBoundingClientRect();
         const containerRect = this.container.getBoundingClientRect();
         const naturalAnchorOnScreen = naturalRect.top + naturalRect.height * 0.65;
 
-        // 限制手指有效追踪坐标永远不得超出编辑器可视视口上下边界
         const safeClientY = Math.max(containerRect.top + 24, Math.min(containerRect.bottom - 16, clientY));
         let exactDeltaY = safeClientY - naturalAnchorOnScreen;
 
-        // 🛡️ 边界锁 2：已到文章最顶部（第1块）时禁止继续上移；已到文章最底部（最后1块）时禁止无限下移！
         const latestPrev = this.draggedBlock.previousElementSibling;
         const latestNext = this.draggedBlock.nextElementSibling;
         if (!latestPrev || !latestPrev.classList.contains('unidoc-block')) {
-            // 顶部橡胶止挡：最多允许向上微弹 12px，绝不冲出文章顶部
             exactDeltaY = Math.max(-12, exactDeltaY);
         }
         if (!latestNext || !latestNext.classList.contains('unidoc-block')) {
-            // 底部橡胶止挡：最多允许向下微弹 12px，绝不无限向下拖拽
             exactDeltaY = Math.min(12, exactDeltaY);
         }
 
         this.draggedBlock.style.transform = `translate3d(0, ${exactDeltaY}px, 0) scale(1.02)`;
-
-        // 3. 把手同步紧跟被限位后的卡片右下角
         this._positionCornerHandleOnly(this.draggedBlock);
     },
 
@@ -434,8 +1023,6 @@ const EditorManager = {
         neighborBlock.style.transition = 'none';
         neighborBlock.style.transform = '';
         const neighborOldRect = neighborBlock.getBoundingClientRect();
-
-        // 锁定当前 scrollTop，防止手机浏览器在 DOM 节点移动瞬间自动触发 Scroll Anchoring 跳动
         const savedScrollTop = this.container.scrollTop;
 
         if (insertPos === 'before') {
@@ -448,7 +1035,6 @@ const EditorManager = {
             this.container.scrollTop = savedScrollTop;
         }
 
-        // 为让位的邻居块施加 160ms FLIP 滑开动画
         const neighborNewRect = neighborBlock.getBoundingClientRect();
         const neighborDeltaY = neighborOldRect.top - neighborNewRect.top;
         if (Math.abs(neighborDeltaY) > 2) {
@@ -487,25 +1073,30 @@ const EditorManager = {
         const containerRect = this.container.getBoundingClientRect();
         const blockRect = block.getBoundingClientRect();
 
-        // 1. 定位左上方跟随胶囊
         if (!this.isPointerDragging) {
             this.blockToolbar.classList.remove('d-none');
-            const topOffset = blockRect.top - containerRect.top + this.container.scrollTop - 30;
+            const sel = window.getSelection();
+            const hasActiveTextSelection = sel && sel.rangeCount > 0 && !sel.isCollapsed && block.contains(sel.anchorNode);
+
+            // 🌟 移动端防遮挡黑科技：当用户在手机上长按选中文字时，Android 系统会在段落正上方弹出 {剪切|复制|全选} 菜单；
+            // 此时自动将我们的跟随胶囊下移吸附到段落【左下方】，与 Android 系统菜单上下分居，100% 互不遮挡！
+            let topOffset;
+            if (window.innerWidth < 768 && hasActiveTextSelection) {
+                topOffset = blockRect.bottom - containerRect.top + this.container.scrollTop + 4;
+            } else {
+                topOffset = blockRect.top - containerRect.top + this.container.scrollTop - 30;
+            }
             const leftOffset = Math.max(12, blockRect.left - containerRect.left);
             this.blockToolbar.style.top = `${Math.max(4, topOffset)}px`;
             this.blockToolbar.style.left = `${leftOffset}px`;
         }
 
-        // 2. 同步定位右下角 ⠿ 专属拖拽锚点
         if (this.cornerDragHandle) {
             this.cornerDragHandle.classList.remove('d-none');
             this._positionCornerHandleOnly(block);
         }
     },
 
-    // ==========================================
-    // 🌟 双向分割块 (direction: 'up' 向上分割 | 'down' 向下分割)
-    // ==========================================
     splitActiveBlock(direction = 'down') {
         const block = this.activeBlock;
         if (!block || this.isReadOnly) return;
@@ -524,11 +1115,10 @@ const EditorManager = {
         const selectedText = range.toString().trim();
 
         if (selectedText.length > 0) {
-            // 情况 A：用户涂黑选中了一段文字 -> 根据方向将选中部分剥离到当前块的【上方】或【下方】
             const fragment = range.extractContents();
             const tempDiv = document.createElement('div');
             tempDiv.appendChild(fragment);
-            const newBlock = this.createBlockElement('p', tempDiv.innerHTML);
+            const newBlock = this.createBlockElement('p', this._cleanBlockInnerHtml(tempDiv.innerHTML));
 
             if (direction === 'up') block.before(newBlock);
             else block.after(newBlock);
@@ -537,7 +1127,6 @@ const EditorManager = {
             this._triggerChange();
             Toast.show(direction === 'up' ? '⬆️ 已将选中文字剥离至上方新块' : '⬇️ 已将选中文字剥离至下方新块', 'success');
         } else {
-            // 情况 B：光标停在段落中间 -> 根据方向切分光标前或光标后的内容
             if (direction === 'up') {
                 const headRange = document.createRange();
                 headRange.setStartBefore(block.firstChild || block);
@@ -547,8 +1136,8 @@ const EditorManager = {
                 const tempDiv = document.createElement('div');
                 tempDiv.appendChild(headFragment);
 
-                const extractedHTML = tempDiv.innerHTML.replace(/(<br\s*\/?>)+$/i, '').trim();
-                block.innerHTML = block.innerHTML.replace(/^(<br\s*\/?>)+/i, '').trim();
+                const extractedHTML = this._cleanBlockInnerHtml(tempDiv.innerHTML);
+                block.innerHTML = this._cleanBlockInnerHtml(block.innerHTML);
 
                 if (!extractedHTML && !block.innerHTML) return;
 
@@ -566,8 +1155,8 @@ const EditorManager = {
                 const tempDiv = document.createElement('div');
                 tempDiv.appendChild(tailFragment);
 
-                const extractedHTML = tempDiv.innerHTML.replace(/^(<br\s*\/?>)+/i, '').trim();
-                block.innerHTML = block.innerHTML.replace(/(<br\s*\/?>)+$/i, '').trim();
+                const extractedHTML = this._cleanBlockInnerHtml(tempDiv.innerHTML);
+                block.innerHTML = this._cleanBlockInnerHtml(block.innerHTML);
 
                 if (!extractedHTML && !block.innerHTML) return;
 
@@ -580,9 +1169,6 @@ const EditorManager = {
         }
     },
 
-    // ==========================================
-    // 🌟 双向合并块 (direction: 'up' 向上合并 | 'down' 向下合并)
-    // ==========================================
     mergeBlock(block, direction = 'up') {
         if (!block || this.isReadOnly) return;
 
@@ -591,7 +1177,6 @@ const EditorManager = {
             if (!next || !next.classList.contains('unidoc-block')) {
                 return Toast.show('下方没有可合并的相邻块', 'info');
             }
-            // 向下合并等价于让下一个块“向上合并”进当前块
             return this._executeMerge(block, next, '⬇️ 已将下方段落合并入当前块');
         } else {
             const prev = block.previousElementSibling;
@@ -612,14 +1197,14 @@ const EditorManager = {
 
         const sourceContent = sourceTag === 'details'
             ? (sourceBlock.querySelector('summary')?.innerHTML + '<br>' + sourceBlock.querySelector('.details-body')?.innerHTML)
-            : (sourceTag === 'pre' ? sourceBlock.innerText : sourceBlock.innerHTML);
+            : (sourceTag === 'pre' ? sourceBlock.textContent : sourceBlock.innerHTML);
 
         if (targetTag === 'details') {
             const body = targetBlock.querySelector('.details-body');
             if (body) body.innerHTML += `<br>${sourceContent}`;
         } else if (targetTag === 'pre') {
             const code = targetBlock.querySelector('code');
-            if (code) code.innerText += `\n${sourceBlock.innerText}`;
+            if (code) code.textContent += `\n${sourceBlock.textContent}`;
         } else if ((targetTag === 'ul' || targetTag === 'ol') && (sourceTag === 'ul' || sourceTag === 'ol')) {
             targetBlock.innerHTML += sourceBlock.innerHTML;
         } else {
@@ -632,141 +1217,6 @@ const EditorManager = {
         this._focusBlock(targetBlock, false);
         this._triggerChange();
         Toast.show(successMsg, 'success');
-    },
-
-    // ==========================================
-    // 原生 HTML 标签块工厂 (L2 Content Blocks)
-    // ==========================================
-    createBlockElement(tagName = 'p', innerContent = '', blockId = null, updatedTime = null) {
-        const tag = tagName.toLowerCase();
-        const id = blockId || this._genBlockId();
-        const updated = updatedTime || Date.now().toString();
-        let el;
-
-        if (tag === 'details') {
-            el = document.createElement('details');
-            el.setAttribute('open', '');
-            const summary = document.createElement('summary');
-            summary.setAttribute('contenteditable', String(!this.isReadOnly));
-            summary.innerHTML = innerContent.summary || '点击展开/折叠标题';
-            
-            const body = document.createElement('div');
-            body.className = 'details-body';
-            body.setAttribute('contenteditable', String(!this.isReadOnly));
-            body.innerHTML = innerContent.body || '<p>在此输入折叠收纳的详细内容...</p>';
-
-            el.appendChild(summary);
-            el.appendChild(body);
-        } else if (tag === 'figure') {
-            el = document.createElement('figure');
-            el.setAttribute('contenteditable', 'false');
-            el.setAttribute('data-image-tier', 'standard');
-            const img = document.createElement('img');
-            const rawDataSrc = innerContent.dataSrc || innerContent.src || '';
-            if (rawDataSrc) img.setAttribute('data-src', rawDataSrc);
-            img.alt = innerContent.alt || '图片';
-            img.className = 'img-fluid rounded shadow-sm';
-
-            // 🌟 独立数据仓库直连图片引擎：直接从配置的 GitHub 数据仓库拉取 Base64 并缓存，无需等待相对路径 404！
-            const cacheRef = (typeof ClipboardManager !== 'undefined') ? ClipboardManager.imageCache : {};
-            const cleanRelPath = rawDataSrc.replace(/^notes\//, '');
-
-            if (cleanRelPath && cacheRef[cleanRelPath]) {
-                img.src = cacheRef[cleanRelPath];
-            } else if (rawDataSrc && cacheRef[rawDataSrc]) {
-                img.src = cacheRef[rawDataSrc];
-            } else if (rawDataSrc.startsWith('data:') || rawDataSrc.startsWith('http')) {
-                img.src = rawDataSrc;
-            } else if (cleanRelPath.startsWith('images/')) {
-                // 先放一个极简透明占位，立即异步从独立数据仓库拉取真实图片
-                img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-                (async () => {
-                    try {
-                        const data = await GitHubAPI._request(`/contents/notes/${cleanRelPath}?t=${Date.now()}`);
-                        if (data && data.content) {
-                            const ext = cleanRelPath.split('.').pop().toLowerCase() || 'png';
-                            const mime = (ext === 'jpg' || ext === 'jpeg') ? 'image/jpeg' : (ext === 'gif' ? 'image/gif' : (ext === 'webp' ? 'image/webp' : 'image/png'));
-                            const fullDataUrl = `data:${mime};base64,${data.content.replace(/\s+/g, '')}`;
-                            cacheRef[cleanRelPath] = fullDataUrl;
-                            img.src = fullDataUrl;
-                        }
-                    } catch (err) {
-                        console.warn('从独立数据仓库加载图片失败:', err.message);
-                    }
-                })();
-            } else {
-                img.src = innerContent.src || rawDataSrc;
-            }
-
-            const caption = document.createElement('figcaption');
-            caption.setAttribute('contenteditable', String(!this.isReadOnly));
-            caption.innerHTML = innerContent.caption || '添加图片注释...';
-
-            el.appendChild(img);
-            el.appendChild(caption);
-        } else if (tag === 'pre') {
-            el = document.createElement('pre');
-            const code = document.createElement('code');
-            code.setAttribute('contenteditable', String(!this.isReadOnly));
-            code.textContent = typeof innerContent === 'string' ? innerContent : '';
-            el.appendChild(code);
-        } else if (tag === 'ul' || tag === 'ol') {
-            el = document.createElement(tag);
-            el.setAttribute('contenteditable', String(!this.isReadOnly));
-            if (typeof innerContent === 'string' && innerContent.includes('<li')) {
-                el.innerHTML = innerContent;
-            } else {
-                const lines = (typeof innerContent === 'string' ? innerContent : '列表项').split(/<br\s*\/?>|\n/).filter(Boolean);
-                el.innerHTML = lines.length ? lines.map(l => `<li>${l}</li>`).join('') : '<li>列表项</li>';
-            }
-        } else {
-            const validTags = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'blockquote'];
-            const finalTag = validTags.includes(tag) ? tag : 'p';
-            el = document.createElement(finalTag);
-            el.setAttribute('contenteditable', String(!this.isReadOnly));
-            el.innerHTML = typeof innerContent === 'string' ? innerContent : '';
-        }
-
-        el.classList.add('unidoc-block');
-        el.setAttribute('data-block-id', id);
-        el.setAttribute('data-updated', updated);
-        return el;
-    },
-
-    convertBlockTag(block, targetTag) {
-        if (!block || block.tagName.toLowerCase() === targetTag) return;
-        const oldId = block.getAttribute('data-block-id');
-        let plainHTML = '';
-
-        const currentTag = block.tagName.toLowerCase();
-        if (currentTag === 'details') {
-            const sum = block.querySelector('summary')?.innerHTML || '';
-            const body = block.querySelector('.details-body')?.innerHTML || '';
-            plainHTML = `${sum}<br>${body}`;
-        } else if (currentTag === 'pre') {
-            plainHTML = block.querySelector('code')?.innerText || block.innerText;
-        } else if (currentTag === 'ul' || currentTag === 'ol') {
-            plainHTML = Array.from(block.querySelectorAll('li')).map(li => li.innerHTML).join('<br>');
-        } else {
-            plainHTML = block.innerHTML;
-        }
-
-        let newBlock;
-        if (targetTag === 'details') {
-            const parts = plainHTML.split(/<br\s*\/?>|\n/);
-            const firstLine = parts.shift() || '折叠标题';
-            const restBody = parts.join('<br>') || '在此输入折叠内容...';
-            newBlock = this.createBlockElement('details', { summary: firstLine, body: restBody }, oldId);
-        } else if (targetTag === 'pre') {
-            newBlock = this.createBlockElement('pre', block.innerText, oldId);
-        } else {
-            newBlock = this.createBlockElement(targetTag, plainHTML, oldId);
-        }
-
-        block.replaceWith(newBlock);
-        this._focusBlock(newBlock, false);
-        this._updatePillPosition(newBlock);
-        this._triggerChange();
     },
 
     moveBlock(block, direction) {
@@ -826,17 +1276,7 @@ const EditorManager = {
         this._updatePillPosition(block);
     },
 
-    // ==========================================
-    // 画布事件流绑定 (Enter 回归自然块内换行，Ctrl+Enter 新建块)
-    // ==========================================
-    hideBlockControls() {
-        this.blockToolbar?.classList.add('d-none');
-        this.cornerDragHandle?.classList.add('d-none');
-        this.canvas?.querySelectorAll('.unidoc-block.active-block').forEach(el => el.classList.remove('active-block'));
-    },
-
     _bindCanvasEvents() {
-        // 🌟 1. 仅当用户真正点击或聚焦某个块进行内容编辑时，才唤起跟随菜单与右下角拖拽锚点（滑动浏览时 0 打扰！）
         this.canvas.addEventListener('focusin', (e) => {
             const block = e.target.closest('.unidoc-block');
             if (block && !this.isPointerDragging) {
@@ -846,6 +1286,17 @@ const EditorManager = {
         });
 
         this.canvas.addEventListener('mouseup', () => this._saveCurrentRange());
+        this.canvas.addEventListener('touchend', () => setTimeout(() => this._saveCurrentRange(), 30), { passive: true });
+
+        document.addEventListener('selectionchange', () => {
+            if (!this.isPointerDragging) {
+                this._saveCurrentRange(true);
+                if (window.innerWidth < 768 && this.activeBlock && !this.blockToolbar?.classList.contains('d-none')) {
+                    this._updatePillPosition(this.activeBlock);
+                }
+            }
+        });
+
         this.canvas.addEventListener('keyup', (e) => {
             if (e.key === 'Escape') {
                 this.hideBlockControls();
@@ -863,12 +1314,10 @@ const EditorManager = {
                 this._updatePillPosition(block);
                 this._saveCurrentRange();
             } else if (e.target === this.canvas) {
-                // 点击画布空白边距时，主动收起跟随菜单，回归纯净阅读视野
                 this.hideBlockControls();
             }
         });
 
-        // 容器滚动时，若当前正在编辑某块，让跟随胶囊与该块保持位置同步
         this.container.addEventListener('scroll', () => {
             if (this.activeBlock && !this.isPointerDragging && !this.blockToolbar?.classList.contains('d-none')) {
                 this._updatePillPosition(this.activeBlock);
@@ -901,7 +1350,6 @@ const EditorManager = {
             if (!block) return;
             const tag = block.tagName.toLowerCase();
 
-            // 快捷键 Ctrl+Enter (或 Cmd+Enter)：在当前块下方直接新建一个独立 <p> 段落块
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
                 const newP = this.createBlockElement('p', '');
@@ -911,7 +1359,6 @@ const EditorManager = {
                 return;
             }
 
-            // 普通 Enter 键：在段落 <p> / <blockquote> 内直接自然换行 (<br>)
             if (e.key === 'Enter' && !e.shiftKey) {
                 if (tag === 'details' && e.target.tagName.toLowerCase() === 'summary') {
                     e.preventDefault();
@@ -983,32 +1430,6 @@ const EditorManager = {
         });
     },
 
-    // ==========================================
-    // 内容解析与序列化
-    // ==========================================
-    _isNodeEffectivelyEmpty(node) {
-        if (!node) return true;
-        if (node.nodeType === Node.TEXT_NODE) {
-            return node.textContent.replace(/[\u200B-\u200D\uFEFF\u00A0\s]/g, '') === '';
-        }
-        if (node.nodeType !== Node.ELEMENT_NODE) return true;
-        const tag = node.tagName.toLowerCase();
-        if (tag === 'img' || tag === 'figure' || tag === 'hr' || tag === 'iframe') return false;
-        if (node.querySelector && node.querySelector('img, svg, video, iframe')) return false;
-        const pureText = (node.textContent || '').replace(/[\u200B-\u200D\uFEFF\u00A0\s]/g, '');
-        return pureText.length === 0;
-    },
-
-    // 清理块内部首尾多余的 <br> 以及连续超过 2 个以上的冗余空行
-    _cleanBlockInnerHtml(htmlStr) {
-        if (typeof htmlStr !== 'string') return '';
-        return htmlStr
-            .replace(/[\u200B-\u200D\uFEFF]/g, '')
-            .replace(/^(?:\s|&nbsp;|<br\s*\/?>)+/i, '')
-            .replace(/(?:\s|&nbsp;|<br\s*\/?>)+$/i, '')
-            .replace(/(?:<br\s*\/?>\s*){3,}/gi, '<br><br>');
-    },
-
     setContent(content, lang = 'markdown') {
         if (!this.canvas) return;
         this.setLanguage(lang);
@@ -1017,11 +1438,10 @@ const EditorManager = {
         this.lastSavedRange = null;
         this.activeBlock = null;
 
-        // 🌟 核心修复 1：打开或切换文章时，立即重置滚动容器与画布到最顶部 (0, 0)，彻底根除短文章从底部显示、顶部出现巨大空白块的 Bug！
         if (this.container) this.container.scrollTop = 0;
         this.canvas.scrollTop = 0;
 
-        const raw = (content || '').trim();
+        const raw = this._sanitizePlainText(content || '').trim();
 
         if (lang !== 'markdown') {
             const codeBlock = this.createBlockElement('pre', content || '');
@@ -1050,7 +1470,6 @@ const EditorManager = {
         tempDiv.innerHTML = htmlToParse;
 
         Array.from(tempDiv.childNodes).forEach(node => {
-            // 🌟 核心修复 2：自动跳过所有无效的空文本节点与幽灵空块（如 <p></p>, <p><br></p>, <p>&nbsp;</p>）
             if (this._isNodeEffectivelyEmpty(node)) return;
 
             if (node.nodeType === Node.TEXT_NODE) {
@@ -1062,6 +1481,21 @@ const EditorManager = {
             const tag = node.tagName.toLowerCase();
             const existingId = node.getAttribute('data-block-id') || this._genBlockId();
             const existingUpdated = node.getAttribute('data-updated') || Date.now().toString();
+
+            // 🌟 还原已保存的视频媒体块 <figure data-media-type="video">
+            if (tag === 'figure' && (node.getAttribute('data-media-type') === 'video' || node.querySelector('video, iframe'))) {
+                const videoUrl = node.getAttribute('data-video-url')
+                    || node.querySelector('video')?.getAttribute('src')
+                    || node.querySelector('iframe')?.getAttribute('src')
+                    || '';
+                const capEl = node.querySelector('figcaption');
+                const vBlock = this.createBlockElement('video-figure', {
+                    url: videoUrl,
+                    caption: capEl ? capEl.innerHTML : '视频笔记注释...'
+                }, existingId, existingUpdated);
+                this.canvas.appendChild(vBlock);
+                return;
+            }
 
             if (tag === 'figure' || (tag === 'p' && node.querySelector('img') && node.innerText.trim() === '')) {
                 const imgEl = node.querySelector('img');
@@ -1128,7 +1562,6 @@ const EditorManager = {
         this._resetHistory();
         this.handlePreviewLayout(lang);
 
-        // 渲染完毕后的下一帧再次确保滚动条 100% 锁定在最顶端 (0, 0)
         requestAnimationFrame(() => {
             if (this.container) this.container.scrollTop = 0;
         });
@@ -1137,14 +1570,14 @@ const EditorManager = {
     getContent() {
         if (!this.canvas) return '';
         if (this.currentLanguage !== 'markdown') {
-            return this.canvas.innerText;
+            return this.canvas.textContent;
         }
 
         const cloneCanvas = this.canvas.cloneNode(true);
         const blocks = cloneCanvas.querySelectorAll('.unidoc-block');
 
         blocks.forEach(b => {
-            b.classList.remove('active-block', 'dragging-block');
+            b.classList.remove('active-block', 'dragging-block', 'block-lifted-dragging');
             b.removeAttribute('draggable');
             b.removeAttribute('contenteditable');
             b.querySelectorAll('[contenteditable]').forEach(ce => ce.removeAttribute('contenteditable'));
@@ -1167,9 +1600,6 @@ const EditorManager = {
         this.canvas.setAttribute('data-syntax-theme', this.syntaxTheme);
     },
 
-    // ==========================================
-    // 快照历史栈 (Undo / Redo)
-    // ==========================================
     _resetHistory() {
         this.historyStack = [this.canvas.innerHTML];
         this.historyIndex = 0;
@@ -1193,7 +1623,7 @@ const EditorManager = {
             this.isRestoringHistory = true;
             this.historyIndex--;
             this.canvas.innerHTML = this.historyStack[this.historyIndex];
-            this.blockToolbar?.classList.add('d-none');
+            this.hideBlockControls();
             this.isRestoringHistory = false;
             if (this.onChangeCallback) this.onChangeCallback(this.getContent());
         } else {
@@ -1206,7 +1636,7 @@ const EditorManager = {
             this.isRestoringHistory = true;
             this.historyIndex++;
             this.canvas.innerHTML = this.historyStack[this.historyIndex];
-            this.blockToolbar?.classList.add('d-none');
+            this.hideBlockControls();
             this.isRestoringHistory = false;
             if (this.onChangeCallback) this.onChangeCallback(this.getContent());
         } else {
@@ -1214,82 +1644,9 @@ const EditorManager = {
         }
     },
 
-    // ==========================================
-    // 总线指令响应接口 (Connector Actions)
-    // ==========================================
-    applyHighlightColor(color = '#ffe58f') {
-        if (this.isReadOnly) return;
-        this._restoreSavedRange();
-
-        const selection = window.getSelection();
-        if (!selection || selection.rangeCount === 0) {
-            return Toast.show('请先涂黑选中要高亮的文字', 'info');
-        }
-        const range = selection.getRangeAt(0);
-        if (!this.canvas.contains(range.commonAncestorContainer)) return;
-
-        // 情况 A：用户点击了“清除高亮” (color === null)
-        if (!color) {
-            const parentMark = range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
-                ? range.commonAncestorContainer.closest('mark')
-                : range.commonAncestorContainer.parentElement?.closest('mark');
-
-            if (parentMark && this.canvas.contains(parentMark)) {
-                const textNode = document.createTextNode(parentMark.textContent);
-                parentMark.replaceWith(textNode);
-                this._triggerChange();
-                Toast.show('🧹 已清除该处高亮', 'info');
-            } else {
-                // 若选中区域内部包含多个 <mark>，批量剥离
-                const fragment = range.extractContents();
-                const tempDiv = document.createElement('div');
-                tempDiv.appendChild(fragment);
-                tempDiv.querySelectorAll('mark').forEach(m => {
-                    m.replaceWith(document.createTextNode(m.textContent));
-                });
-                const cleanFrag = document.createDocumentFragment();
-                while (tempDiv.firstChild) cleanFrag.appendChild(tempDiv.firstChild);
-                range.insertNode(cleanFrag);
-                this._triggerChange();
-                Toast.show('🧹 已清除选中区域的高亮', 'info');
-            }
-            return;
-        }
-
-        // 情况 B：如果当前光标已经在一个 <mark> 标签内部，直接实时更换它的背景颜色！
-        const existingMark = range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
-            ? range.commonAncestorContainer.closest('mark')
-            : range.commonAncestorContainer.parentElement?.closest('mark');
-
-        if (existingMark && this.canvas.contains(existingMark) && (range.collapsed || existingMark.textContent === range.toString())) {
-            existingMark.style.backgroundColor = color;
-            existingMark.style.color = '#121212';
-            this._saveCurrentRange();
-            this._triggerChange();
-            return;
-        }
-
-        const selectedText = range.toString();
-        if (!selectedText) {
-            return Toast.show('请先选中需要涂上荧光笔的文字', 'info');
-        }
-
-        const markEl = document.createElement('mark');
-        markEl.style.backgroundColor = color;
-        markEl.style.color = '#121212';
-        markEl.textContent = selectedText;
-
-        range.deleteContents();
-        range.insertNode(markEl);
-        range.selectNodeContents(markEl);
-        selection.removeAllRanges();
-        selection.addRange(range);
-        this._saveCurrentRange();
-        this._triggerChange();
-    },
-
     insertTextAtCursor(text) {
         if (this.isReadOnly) return;
+        const cleanText = this._sanitizePlainText(text);
 
         const restored = this._restoreSavedRange();
         if (!restored) {
@@ -1304,10 +1661,10 @@ const EditorManager = {
         if (sel && sel.rangeCount > 0) {
             const range = sel.getRangeAt(0);
             range.deleteContents();
-            const textNode = document.createTextNode(text);
+            const textNode = document.createTextNode(cleanText);
             range.insertNode(textNode);
 
-            if (text.length === 2 && ['【】', '「」', '《》', '（）', '［］', '｛｝', '『』', '〖〗', '〔〕'].includes(text)) {
+            if (cleanText.length === 2 && ['【】', '「」', '《》', '（）', '［］', '｛｝', '『』', '〖〗', '〔〕'].includes(cleanText)) {
                 range.setStart(textNode, 1);
                 range.setEnd(textNode, 1);
             } else {
@@ -1367,44 +1724,10 @@ const EditorManager = {
         Toast.show(`已展开全部 ${detailsList.length} 个收纳区块`, 'success');
     },
 
-    sanitizeFormat() {
-        if (!this.canvas || this.isReadOnly) return;
-        const blocks = Array.from(this.canvas.querySelectorAll('.unidoc-block'));
-        let removedCount = 0;
-
-        blocks.forEach(b => {
-            const tag = b.tagName.toLowerCase();
-            if (tag === 'figure') return;
-            if (this._isNodeEffectivelyEmpty(b) && this.canvas.children.length > 1) {
-                b.remove();
-                removedCount++;
-            } else if (tag !== 'pre') {
-                b.innerHTML = this._cleanBlockInnerHtml(b.innerHTML);
-            }
-        });
-
-        this.hideBlockControls();
-        this._triggerChange();
-        Toast.show(`🧼 格式水洗完成！(已清除隐形字符与 ${removedCount} 个无效空块)`, 'success');
-    },
-
-    optimizePrompt() {
-        if (!this.canvas || this.isReadOnly) return;
-        const stopWordsRegex = /(请帮我|帮我|麻烦你|能不能|可不可以|请|的|了|啊|呢|吧|一下|那个|这个)/g;
-        const targets = this.activeBlock ? [this.activeBlock] : Array.from(this.canvas.querySelectorAll('.unidoc-block'));
-        targets.forEach(b => {
-            if (b.tagName.toLowerCase() !== 'figure') {
-                b.innerHTML = b.innerHTML.replace(stopWordsRegex, '');
-            }
-        });
-        this._triggerChange();
-        Toast.show('✨ Prompt 提纯完成！', 'success');
-    },
-
     formatCodeDocument() {
         if (!this.canvas || this.currentLanguage !== 'json') return;
         try {
-            const rawText = this.canvas.innerText;
+            const rawText = this.canvas.textContent;
             const formatted = JSON.stringify(JSON.parse(rawText), null, 4);
             this.setContent(formatted, 'json');
             this._triggerChange();
@@ -1450,13 +1773,12 @@ const EditorManager = {
         }
     },
 
-    // 生成纯净无编辑态属性的 HTML 供 85% 占屏阅读弹窗渲染
     togglePreview(isPreviewMode) {
         if (!this.canvas) return '';
         const clone = this.canvas.cloneNode(true);
         clone.querySelectorAll('[contenteditable]').forEach(el => el.removeAttribute('contenteditable'));
         clone.querySelectorAll('.unidoc-block').forEach(el => {
-            el.classList.remove('active-block', 'dragging-block');
+            el.classList.remove('active-block', 'dragging-block', 'block-lifted-dragging');
         });
         return clone.innerHTML;
     },
