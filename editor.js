@@ -1072,23 +1072,44 @@ const EditorManager = {
 
         const containerRect = this.container.getBoundingClientRect();
         const blockRect = block.getBoundingClientRect();
+        const scrollTop = this.container.scrollTop;
 
         if (!this.isPointerDragging) {
-            this.blockToolbar.classList.remove('d-none');
-            const sel = window.getSelection();
-            const hasActiveTextSelection = sel && sel.rangeCount > 0 && !sel.isCollapsed && block.contains(sel.anchorNode);
-
-            // 🌟 移动端防遮挡黑科技：当用户在手机上长按选中文字时，Android 系统会在段落正上方弹出 {剪切|复制|全选} 菜单；
-            // 此时自动将我们的跟随胶囊下移吸附到段落【左下方】，与 Android 系统菜单上下分居，100% 互不遮挡！
-            let topOffset;
-            if (window.innerWidth < 768 && hasActiveTextSelection) {
-                topOffset = blockRect.bottom - containerRect.top + this.container.scrollTop + 4;
+            // 如果当前激活的块已经完全滚出了可视区域（顶边在视口底边下面，或底边在视口顶边上面），则暂时隐藏菜单避免悬空
+            const isBlockInView = (blockRect.bottom > containerRect.top + 10) && (blockRect.top < containerRect.bottom - 10);
+            if (!isBlockInView) {
+                this.blockToolbar.classList.add('d-none');
             } else {
-                topOffset = blockRect.top - containerRect.top + this.container.scrollTop - 30;
+                this.blockToolbar.classList.remove('d-none');
+                const sel = window.getSelection();
+                const hasActiveTextSelection = sel && sel.rangeCount > 0 && !sel.isCollapsed && block.contains(sel.anchorNode);
+
+                // 计算该块在滚动容器内的绝对顶部和底部坐标
+                const blockAbsTop = blockRect.top - containerRect.top + scrollTop;
+                const blockAbsBottom = blockRect.bottom - containerRect.top + scrollTop;
+
+                // 计算当前可视视口的安全上下边界（顶部留 8px 呼吸，底部避开底部正中 [➕] 按钮留 72px）
+                const visibleMinTop = scrollTop + 8;
+                const visibleMaxTop = scrollTop + containerRect.height - 76;
+
+                let desiredTop;
+                if (window.innerWidth < 768 && hasActiveTextSelection) {
+                    // 移动端长按选字：优先放在块下方避开 Android 系统菜单，但绝不掉出屏幕底边！
+                    desiredTop = Math.min(blockAbsBottom + 6, visibleMaxTop);
+                } else {
+                    // 常规及大块滑动模式：默认贴在块上方 (blockAbsTop - 32)，
+                    // 若大块顶边已滚出屏幕上方，则自动“吸顶”在可视区最上方 (visibleMinTop)，随你往下滑动一直跟手，直到块底边！
+                    const naturalTop = blockAbsTop - 32;
+                    const maxAllowedInBlock = Math.max(naturalTop, blockAbsBottom - 34);
+                    desiredTop = Math.max(visibleMinTop, Math.min(naturalTop, visibleMaxTop));
+                    // 确保吸顶时不会超过当前大块的底边
+                    desiredTop = Math.min(desiredTop, maxAllowedInBlock);
+                }
+
+                const leftOffset = Math.max(12, blockRect.left - containerRect.left);
+                this.blockToolbar.style.top = `${Math.max(4, desiredTop)}px`;
+                this.blockToolbar.style.left = `${leftOffset}px`;
             }
-            const leftOffset = Math.max(12, blockRect.left - containerRect.left);
-            this.blockToolbar.style.top = `${Math.max(4, topOffset)}px`;
-            this.blockToolbar.style.left = `${leftOffset}px`;
         }
 
         if (this.cornerDragHandle) {
@@ -1195,6 +1216,9 @@ const EditorManager = {
             return Toast.show('图片媒体块不支持与文字块直接合并', 'warning');
         }
 
+        // 🌟 记录合并前的精确滚动位置，防止合并超大块时视口意外回弹！
+        const savedScrollTop = this.container ? this.container.scrollTop : 0;
+
         const sourceContent = sourceTag === 'details'
             ? (sourceBlock.querySelector('summary')?.innerHTML + '<br>' + sourceBlock.querySelector('.details-body')?.innerHTML)
             : (sourceTag === 'pre' ? sourceBlock.textContent : sourceBlock.innerHTML);
@@ -1215,8 +1239,62 @@ const EditorManager = {
 
         sourceBlock.remove();
         this._focusBlock(targetBlock, false);
+
+        // 🌟 立即并在下一帧强制恢复合并前的滚动条位置，确保视野稳如泰山 0 回弹！
+        if (this.container) {
+            this.container.scrollTop = savedScrollTop;
+            requestAnimationFrame(() => {
+                if (this.container) this.container.scrollTop = savedScrollTop;
+                this._updatePillPosition(targetBlock);
+            });
+        }
+
         this._triggerChange();
         Toast.show(successMsg, 'success');
+    },
+
+    // 🌟 v2.6.3 顶部工具栏一键合并：将画布中所有文字类块合并为一个完整段落块（安全保留图片/视频 <figure>、折叠块 <details> 与代码块 <pre>）
+    mergeAllTextBlocks() {
+        if (!this.canvas || this.isReadOnly) return;
+        if (this.currentLanguage !== 'markdown') {
+            return Toast.show('当前非笔记块模式，无需合并', 'info');
+        }
+
+        const allBlocks = Array.from(this.canvas.querySelectorAll('.unidoc-block'));
+        // 筛选出所有文字类块 (p, h1~h5, blockquote, ul, ol)
+        const textTags = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'blockquote', 'ul', 'ol'];
+        const textBlocks = allBlocks.filter(b => textTags.includes(b.tagName.toLowerCase()));
+
+        if (textBlocks.length <= 1) {
+            return Toast.show('当前所有文字已经是一个整体块，无需合并', 'info');
+        }
+
+        const mergedParts = [];
+        textBlocks.forEach(b => {
+            const tag = b.tagName.toLowerCase();
+            let piece = '';
+            if (tag === 'ul' || tag === 'ol') {
+                piece = Array.from(b.querySelectorAll('li')).map(li => this._cleanBlockInnerHtml(li.innerHTML)).filter(Boolean).join('<br>');
+            } else {
+                piece = this._cleanBlockInnerHtml(b.innerHTML);
+            }
+            if (piece) mergedParts.push(piece);
+        });
+
+        if (mergedParts.length === 0) return;
+
+        // 保留第一个文字块的 DOM 位置，将合并后的完整文字注入其中，并移除其余碎片文字块
+        const firstBlock = textBlocks[0];
+        const mergedBlock = this.createBlockElement('p', mergedParts.join('<br><br>'), firstBlock.getAttribute('data-block-id'));
+        firstBlock.replaceWith(mergedBlock);
+
+        for (let i = 1; i < textBlocks.length; i++) {
+            textBlocks[i].remove();
+        }
+
+        this._focusBlock(mergedBlock, false);
+        this._triggerChange();
+        Toast.show(`🧩 已一键将 ${textBlocks.length} 个文字块合并为 1 个整体块！(按 Ctrl+Z 可撤销)`, 'success');
     },
 
     moveBlock(block, direction) {
@@ -1263,7 +1341,11 @@ const EditorManager = {
             target = block.querySelector('figcaption') || block;
         }
 
-        target.focus();
+        try {
+            target.focus({ preventScroll: true });
+        } catch (e) {
+            target.focus();
+        }
         const selection = window.getSelection();
         if (selection && target.getAttribute('contenteditable') === 'true') {
             const range = document.createRange();
@@ -1319,7 +1401,7 @@ const EditorManager = {
         });
 
         this.container.addEventListener('scroll', () => {
-            if (this.activeBlock && !this.isPointerDragging && !this.blockToolbar?.classList.contains('d-none')) {
+            if (this.activeBlock && !this.isPointerDragging && this.canvas.contains(this.activeBlock)) {
                 this._updatePillPosition(this.activeBlock);
             }
         }, { passive: true });

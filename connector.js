@@ -42,6 +42,9 @@ const Connector = {
                 case 'SANITIZE_FORMAT':
                     this.engine.sanitizeFormat();
                     break;
+                case 'MERGE_ALL_BLOCKS':
+                    if (this.engine.mergeAllTextBlocks) this.engine.mergeAllTextBlocks();
+                    break;
                 case 'FORMAT_DOCUMENT':
                     this.engine.formatCodeDocument();
                     break;

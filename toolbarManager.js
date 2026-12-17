@@ -15,6 +15,7 @@ const ToolbarManager = {
         'FORMAT_DOCUMENT': { icon: 'fa-wand-magic-sparkles', title: '原生排版', text: '原生排版', showIn: ['json', 'yaml'] },
         'SELECT_ALL': { icon: 'fa-object-group', title: '全选', showIn: ['all'] },
         'SANITIZE_FORMAT': { icon: 'fa-eraser', title: '清洗无效空行与冗余格式', showIn: ['all'] },
+        'MERGE_ALL_BLOCKS': { icon: 'fa-layer-group', color: 'text-info', title: '一键将所有文字块合并为一个块', showIn: ['markdown'] },
         'GARBAGE_COLLECT': { icon: 'fa-recycle', color: 'text-danger', title: '清理无用图片', showIn: ['all'] },
         'VIEW_CLIPBOARD': { icon: 'fa-clipboard-check', color: 'text-info', title: '查看剪贴板', showIn: ['all'] },
         'COMMAND_PALETTE': { icon: 'fa-bolt', color: 'text-warning', title: '命令控制台', showIn: ['all'] }
@@ -38,6 +39,11 @@ const ToolbarManager = {
             const idx = cleaned.indexOf('FORMAT_ITALIC');
             if (idx !== -1) cleaned.splice(idx + 1, 0, 'FORMAT_MARK');
             else cleaned.push('FORMAT_MARK');
+        }
+        if (!cleaned.includes('MERGE_ALL_BLOCKS')) {
+            const idx = cleaned.indexOf('SANITIZE_FORMAT');
+            if (idx !== -1) cleaned.splice(idx + 1, 0, 'MERGE_ALL_BLOCKS');
+            else cleaned.push('MERGE_ALL_BLOCKS');
         }
         return cleaned;
     },
