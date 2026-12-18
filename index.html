@@ -73,7 +73,13 @@
                         </li>
 
                         <li><hr class="dropdown-divider my-2"></li>
-
+                        <!-- 🌟 新增：低能耗运行与操作诊断日志入口 -->
+                        <li>
+                            <a class="dropdown-item rounded py-2 px-2 d-flex align-items-center justify-content-between" href="#" id="btn-open-telemetry">
+                                <span><i class="fa-solid fa-chart-line me-2 text-info"></i>运行与操作日志</span>
+                                <span class="badge bg-info-subtle text-info-emphasis rounded-pill" style="font-size:10px;">JSON</span>
+                            </a>
+                        </li>
                         <li>
                             <a class="dropdown-item rounded py-2 px-2 fw-bold d-flex align-items-center justify-content-between" href="#" id="btn-settings">
                                 <span><i class="fa-solid fa-gear me-2 text-secondary"></i>GitHub 仓库设置</span>
@@ -280,6 +286,65 @@
         </div>
     </div>
 
+    <!-- 🌟 新增：低能耗运行与操作诊断日志弹窗 (支持一键复制 JSON 喂给 LLM 分析) -->
+    <div class="modal fade" id="telemetryModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+                <div class="modal-header bg-body-tertiary py-2">
+                    <h6 class="modal-title fw-bold"><i class="fa-solid fa-chart-line me-2 text-info"></i>运行诊断与操作遥测日志 (LLM-Ready JSON)</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body bg-body p-3">
+                    <!-- 4 项核心健康指标概览卡片 -->
+                    <div class="row g-2 mb-3 text-center">
+                        <div class="col-3">
+                            <div class="p-2 rounded bg-body-tertiary border">
+                                <div class="small text-muted" style="font-size:11px;">API 请求</div>
+                                <div id="tel-stat-api" class="fw-bold text-primary fs-6">0</div>
+                            </div>
+                        </div>
+                        <div class="col-3">
+                            <div class="p-2 rounded bg-body-tertiary border">
+                                <div class="small text-muted" style="font-size:11px;">平均延迟</div>
+                                <div id="tel-stat-latency" class="fw-bold text-success fs-6">0 ms</div>
+                            </div>
+                        </div>
+                        <div class="col-3">
+                            <div class="p-2 rounded bg-body-tertiary border">
+                                <div class="small text-muted" style="font-size:11px;">慢同步(&gt;2.5s)</div>
+                                <div id="tel-stat-slow" class="fw-bold text-warning fs-6">0</div>
+                            </div>
+                        </div>
+                        <div class="col-3">
+                            <div class="p-2 rounded bg-body-tertiary border">
+                                <div class="small text-muted" style="font-size:11px;">异常报错</div>
+                                <div id="tel-stat-errors" class="fw-bold text-danger fs-6">0</div>
+                            </div>
+                        </div>
+                    </div>
+                    <label class="form-label small text-body-secondary fw-bold mb-1">结构化诊断快照 (已 100% 隐私脱敏，不含笔记正文与 Token)：</label>
+                    <textarea id="telemetry-json-view" class="form-control bg-dark text-info font-monospace" rows="11" readonly style="font-size: 12px;"></textarea>
+                </div>
+                <div class="modal-footer p-2 bg-body justify-content-between flex-wrap gap-2">
+                    <button type="button" id="btn-tel-clear" class="btn btn-sm btn-outline-danger rounded-pill px-3">
+                        <i class="fa-solid fa-trash-can me-1"></i>清空重置
+                    </button>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <button type="button" id="btn-tel-cloud" class="btn btn-sm btn-outline-primary rounded-pill px-3" title="备份到云端数据仓库 notes/.unidoc-telemetry.json">
+                            <i class="fa-solid fa-cloud-arrow-up me-1"></i>备份至云端
+                        </button>
+                        <button type="button" id="btn-tel-download" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
+                            <i class="fa-solid fa-download me-1"></i>导出 JSON
+                        </button>
+                        <button type="button" id="btn-tel-copy" class="btn btn-sm btn-info text-dark fw-bold rounded-pill px-3">
+                            <i class="fa-regular fa-copy me-1"></i>复制给 LLM 分析
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- 85% 占屏沉浸式阅读器 Msg-Box -->
     <div class="modal fade" id="readerModal" tabindex="-1">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable reader-modal-dialog">
@@ -372,6 +437,7 @@
     <script src="https://cdn.jsdelivr.net/npm/js-base64/base64.min.js"></script>
 
     <script src="toast.js"></script>
+    <script src="telemetryManager.js"></script> <!-- 🌟 新增：第一时间挂载 Runtime 诊断与遥测引擎 -->
     <script src="modal.js"></script>
     <script src="token.js"></script>
     <script src="api.js"></script>

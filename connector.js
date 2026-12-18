@@ -13,6 +13,10 @@ const Connector = {
         const logEntry = `[${time}] COMMAND: ${action} ${payload ? '| VALUE: ' + payload : ''}`;
         this.actionLog.push(logEntry);
         console.log(`%c${logEntry}`, 'color: #0d6efd; font-weight: bold;');
+        // 🌟 零能耗搭车记录：将所有 UI 指令同步记入内存聚合统计器与操作习惯序列链
+        if (action !== 'SYSTEM' && typeof TelemetryManager !== 'undefined') {
+            TelemetryManager.recordAction(action);
+        }
     },
 
     execute(action, payload = null) {

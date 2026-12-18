@@ -1,5 +1,5 @@
 // sw.js - Service Worker (V2.6.2 Multimedia Complete & Keep Sync 网络优先策略)
-const CACHE_NAME = 'unidoc-cache-v2.6.3-native'; // 🌟 升级至 v2.6.2，触发所有已安装 PWA 设备自动热重载
+const CACHE_NAME = 'unidoc-cache-v2.7.1-native'; // 🌟 升级至 v2.6.2，触发所有已安装 PWA 设备自动热重载
 
 // 安装阶段：立刻接管
 self.addEventListener('install', (e) => {

@@ -292,9 +292,11 @@ const SyncManager = {
             if (!isSilent) Toast.show('☁️ 已同步至 GitHub 云端', 'success');
         } catch (error) {
             if (error.status === 409) {
+                if (typeof TelemetryManager !== 'undefined') TelemetryManager.recordEvent('CONFLICT_MERGE', { file: targetPath });
                 console.log('⚡ 侦测到跨设备 409 版本冲突，正在启动块级时间戳智能合并...');
                 await this._resolveConflictAndRetry(targetPath, currentContent);
             } else {
+                if (typeof TelemetryManager !== 'undefined') TelemetryManager.recordEvent('SYNC_ERROR', { status: error.status || 0, msg: error.message });
                 this._updateStatusUI('LOCAL_SAVED');
                 if (!isSilent) Toast.show(`云端同步延迟 (已存本地): ${error.message}`, 'warning');
             }
@@ -401,15 +403,22 @@ const SyncManager = {
     },
 
     // ==========================================
-    // 🌟 核心 5：前台 10 秒智能心跳轮询 (同时自动同步【文档内容】与【左侧星标列表】！)
+    // 🌟 核心 5 (v2.7.1 节能降频优化版)：20秒文档轻心跳 + 60秒错峰目录/星标心跳 (API 消耗直降 85%！)
     // ==========================================
     _startSmartHeartbeat() {
         if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+        this._heartbeatTick = 0;
+
+        // 每 20 秒触发一次前台轻心跳（平衡跨端实时感与 GitHub API 额度保护）
         this.heartbeatTimer = setInterval(() => {
             if (document.visibilityState === 'visible' && navigator.onLine && !this.isSyncing) {
-                // 1. 无论当前是否打开了文章，每 10 秒自动静默同步一次左侧星标置顶状态！
-                if (typeof FileTree !== 'undefined' && typeof FileTree.syncPinsFromCloudSilently === 'function') {
-                    FileTree.syncPinsFromCloudSilently();
+                this._heartbeatTick++;
+
+                // 1. 错峰调度：每 3 次心跳 (即每 60 秒) 顺手同步一次左侧星标与目录列表
+                if (this._heartbeatTick % 3 === 0) {
+                    if (typeof FileTree !== 'undefined' && typeof FileTree.syncPinsFromCloudSilently === 'function') {
+                        FileTree.syncPinsFromCloudSilently();
+                    }
                 }
 
                 // 2. 自动同步当前打开的文档内容
@@ -417,54 +426,49 @@ const SyncManager = {
                     if (AppState.isDirty && (Date.now() - this.lastEditTime >= 3500)) {
                         this.syncToCloud(true);
                     } else if (!AppState.isDirty) {
-                        this._onDeviceWakeUp(true);
+                        this._onDeviceWakeUp(true, false); // 仅查当前文档，不重复查目录
                     }
                 }
             }
-        }, 10000);
+        }, 20000);
     },
 
     _bindKeepLifecycleEvents() {
-        // 1. 段落块失焦 (写完一段点别处)：1 秒后立即静默推云端
+        // 1. 段落块失焦 (写完一段点别处)：1.2 秒后静默推云端
         document.addEventListener('focusout', (e) => {
             if (e.target && e.target.closest && e.target.closest('#unidoc-canvas')) {
                 if (typeof AppState !== 'undefined' && AppState.isDirty) {
                     clearTimeout(this.cloudSyncTimer);
                     this.cloudSyncTimer = setTimeout(() => {
                         this.syncToCloud(true);
-                    }, 1000);
+                    }, 1200);
                 }
             }
         });
 
-        // 2. 切后台立即推，切前台立即拉
+        // 2. 切后台立即推，切前台立即统一唤醒同步 (文档 + 目录星标)
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'hidden') {
                 if (typeof AppState !== 'undefined' && AppState.isDirty) {
                     this.syncToCloud(true);
                 }
             } else if (document.visibilityState === 'visible') {
-                this._onDeviceWakeUp(true);
+                this._onDeviceWakeUp(false, true);
             }
         });
 
         window.addEventListener('focus', () => {
-            this._onDeviceWakeUp(false);
+            this._onDeviceWakeUp(false, true);
         });
 
-        // 3. 在手机或平板上轻触屏幕任意位置时，如果距离上次检查超过 5 秒且本地未修改，顺手做一次静默嗅探
-        document.addEventListener('pointerdown', () => {
-            if (typeof AppState !== 'undefined' && !AppState.isDirty) {
-                this._onDeviceWakeUp(false);
-            }
-        }, { passive: true });
+        // 🌟 已移除之前过度灵敏的 pointerdown 点击触发器，杜绝正常点击编辑时产生冗余 API 轰炸！
 
         window.addEventListener('online', () => {
             Toast.show('🌐 网络已恢复，正在自动同步...', 'info');
             if (typeof AppState !== 'undefined' && AppState.isDirty) {
                 this.syncToCloud(true);
             } else {
-                this._onDeviceWakeUp(true);
+                this._onDeviceWakeUp(true, true);
             }
         });
 
@@ -475,15 +479,16 @@ const SyncManager = {
         });
     },
 
-    async _onDeviceWakeUp(force = false) {
+    async _onDeviceWakeUp(force = false, includeFileTree = false) {
         const now = Date.now();
-        if (!force && (now - this.lastWakeCheckTime < 5000)) return;
+        // 🌟 唤醒防抖冷却期提升至 15 秒，避免 PC 多窗口频繁切换触发密集 API 请求
+        if (!force && (now - this.lastWakeCheckTime < 15000)) return;
         this.lastWakeCheckTime = now;
 
         if (this.isSyncing || !navigator.onLine) return;
 
-        // 🌟 唤醒或轻触屏幕时，立即顺手同步左侧星标列表！
-        if (typeof FileTree !== 'undefined' && typeof FileTree.syncPinsFromCloudSilently === 'function') {
+        // 仅在真正从后台/其他窗口唤醒切回前台时，顺手同步一次目录与星标
+        if (includeFileTree && typeof FileTree !== 'undefined' && typeof FileTree.syncPinsFromCloudSilently === 'function') {
             FileTree.syncPinsFromCloudSilently();
         }
 

@@ -792,6 +792,7 @@ const EditorManager = {
                 e.stopPropagation();
                 if (!this.activeBlock || this.isReadOnly) return;
                 const action = btn.dataset.pillAction;
+                if (typeof TelemetryManager !== 'undefined') TelemetryManager.recordAction('PILL_' + action.toUpperCase());
                 if (action === 'up') this.moveBlock(this.activeBlock, -1);
                 else if (action === 'down') this.moveBlock(this.activeBlock, 1);
                 else if (action === 'split-up') this.splitActiveBlock('up');
@@ -936,7 +937,7 @@ const EditorManager = {
                     finishedBlock.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                     this._updatePillPosition(finishedBlock);
                 }, 170);
-
+                if (typeof TelemetryManager !== 'undefined') TelemetryManager.recordAction('BLOCK_DRAG_REORDER');
                 this._triggerChange();
             }
         };

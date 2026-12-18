@@ -666,6 +666,7 @@ function bindTypographyEvents() {
 }
 
 async function initApp() {
+    if (typeof TelemetryManager !== 'undefined') TelemetryManager.init();
     ThemeManager.init();
     setupNewFileLogic();
     setupRenameLogic();

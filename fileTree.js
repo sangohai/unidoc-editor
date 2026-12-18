@@ -20,12 +20,6 @@ const FileTree = {
         document.getElementById('btn-refresh-tree-pc')?.addEventListener('click', () => this.load(true));
         document.getElementById('btn-refresh-tree-mobile')?.addEventListener('click', () => this.load(true));
 
-        window.addEventListener('focus', () => this.syncPinsFromCloudSilently());
-        document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') {
-                this.syncPinsFromCloudSilently();
-            }
-        });
 
         this.initSearchEngine();
     },
