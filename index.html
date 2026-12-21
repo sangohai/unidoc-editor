@@ -125,12 +125,21 @@
 
         <!-- 右侧主编辑区 -->
         <div class="main-content d-flex flex-column flex-grow-1 h-100 overflow-hidden position-relative">
-            <div id="editor-toolbar" class="bg-body-tertiary border-bottom p-1 d-flex align-items-center flex-shrink-0">
-                <div id="editor-toolbar-content" class="d-flex align-items-center flex-grow-1 flex-wrap gap-1"></div>
+            <div id="editor-toolbar" class="bg-body-tertiary border-bottom py-1 px-1 d-flex align-items-center flex-shrink-0 position-relative">
+                <button type="button" id="toolbar-scroll-left" class="toolbar-scroll-arrow d-none" title="向左滑动工具栏">
+                    <i class="fa-solid fa-chevron-left"></i>
+                </button>
+                <div id="editor-toolbar-content" class="d-flex align-items-center flex-grow-1 flex-nowrap gap-1 overflow-x-auto no-scrollbar px-1"></div>
+                <button type="button" id="toolbar-scroll-right" class="toolbar-scroll-arrow d-none" title="向右滑动工具栏">
+                    <i class="fa-solid fa-chevron-right"></i>
+                </button>
             </div>
 
             <div class="position-relative flex-grow-1 w-100 d-flex overflow-hidden">
                 <div id="editor-container" class="flex-grow-1 w-100 h-100 overflow-y-auto position-relative"></div>
+                <button type="button" id="btn-hook-back" class="unidoc-hook-back-pill d-none" title="一键返回瞬移前的原文章与原段落">
+                    <i class="fa-solid fa-rotate-left me-1"></i><span id="hook-back-label">返回上一处</span>
+                </button>
 
                 <!-- 🌟 屏幕底部正中间：点击 [➕] 展开 3 枚圆形子按钮 (彻底避开右下角 ⠿ 拖拽锚点！) -->
                 <div id="unidoc-fab-dock" class="unidoc-fab-center-dock">
@@ -455,6 +464,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
     <script src="linkEnhancer.js"></script>
     <script src="codeEnhancer.js"></script>
+    <script src="pixelRunner.js"></script>
+    <script src="pixelSnow.js"></script>
     <script src="fileTree.js"></script>
     <script src="main.js"></script>
 </body>

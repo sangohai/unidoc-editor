@@ -128,7 +128,10 @@ async function handleFileSelected(file) {
 
     const lang = getLanguageFromFileName(file.name);
     FileTree.setActive(file.path);
-
+    if (typeof PixelRunner !== 'undefined') PixelRunner.checkVisibility();
+    if (typeof FileTree !== 'undefined' && typeof FileTree.recordFileVisit === 'function') {
+        FileTree.recordFileVisit(file.path);
+    }
     if (typeof SyncManager !== 'undefined') {
         try {
             await SyncManager.openDocument(file, lang);
@@ -156,7 +159,58 @@ async function handleFileSelected(file) {
     }
 }
 
-// 🌟 v2.8.2 跨文章内联 Hook 瞬移跳转引擎 (解析 unidoc://文件名#块ID ➔ 秒切文档 + 精准定位闪烁)
+// 🌟 v2.8.3 跨文章内联 Hook 瞬移引擎 + 双向往返历史栈 (无需在两篇文章重复互贴 Hook！)
+const HookHistoryStack = [];
+
+function updateHookBackPillUI() {
+    const btn = document.getElementById('btn-hook-back');
+    const label = document.getElementById('hook-back-label');
+    if (!btn || !label) return;
+
+    if (HookHistoryStack.length === 0) {
+        btn.classList.add('d-none');
+    } else {
+        const lastPoint = HookHistoryStack[HookHistoryStack.length - 1];
+        const shortName = (lastPoint.name || '上一处').replace(/\.[^/.]+$/, '');
+        label.innerText = `返回 ${shortName}`;
+        btn.classList.remove('d-none');
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('btn-hook-back')?.addEventListener('click', async () => {
+        if (HookHistoryStack.length === 0) return;
+        const origin = HookHistoryStack.pop();
+        updateHookBackPillUI();
+
+        if (typeof TelemetryManager !== 'undefined') TelemetryManager.recordAction('HOOK_BACK_RETURN');
+
+        // 若出发点就在当前文章，直接滚回原段落并闪烁；若在原文章，切回原文章并精准定位原段落！
+        if (AppState.currentFilePath === origin.path) {
+            if (origin.blockId) EditorManager.scrollToBlockById(origin.blockId);
+            else if (EditorManager.container) EditorManager.container.scrollTop = origin.scrollTop || 0;
+            return;
+        }
+
+        const originFile = (typeof FileTree !== 'undefined' && Array.isArray(FileTree.currentFilesCache))
+            ? FileTree.currentFilesCache.find(f => f.path === origin.path)
+            : { path: origin.path, name: origin.name, sha: origin.sha };
+
+        if (originFile) {
+            Toast.show(`↩️ 正在返回 [${origin.name}]...`, 'info');
+            await handleFileSelected(originFile);
+            setTimeout(() => {
+                if (origin.blockId && EditorManager.scrollToBlockById(origin.blockId)) {
+                    return;
+                }
+                if (EditorManager.container && typeof origin.scrollTop === 'number') {
+                    EditorManager.container.scrollTop = origin.scrollTop;
+                }
+            }, 180);
+        }
+    });
+});
+
 window.navigateToUniDocHook = async (hookUrl) => {
     if (!hookUrl || !hookUrl.startsWith('unidoc://')) return;
     const raw = hookUrl.replace('unidoc://', '');
@@ -167,7 +221,23 @@ window.navigateToUniDocHook = async (hookUrl) => {
     const targetPath = fileName.startsWith('notes/') ? fileName : `notes/${fileName}`;
     if (typeof TelemetryManager !== 'undefined') TelemetryManager.recordAction('HOOK_JUMP');
 
-    // 情况 A：目标就在当前已经打开的这篇文章里 -> 直接平滑滚屏定位！
+    // 🌟 瞬移出发前，自动将当前所在的【文章 + 精确段落 ID + 滚动位置】压入历史栈，供随时一键返回！
+    if (AppState.currentFilePath) {
+        const originBlockId = (typeof EditorManager !== 'undefined' && EditorManager.activeBlock)
+            ? EditorManager.activeBlock.getAttribute('data-block-id')
+            : null;
+        HookHistoryStack.push({
+            path: AppState.currentFilePath,
+            name: AppState.currentFilePath.replace(/^notes\//, ''),
+            sha: AppState.currentFileSha,
+            blockId: originBlockId,
+            scrollTop: EditorManager?.container ? EditorManager.container.scrollTop : 0
+        });
+        if (HookHistoryStack.length > 15) HookHistoryStack.shift();
+        updateHookBackPillUI();
+    }
+
+    // 情况 A：目标就在当前文章内
     if (AppState.currentFilePath === targetPath) {
         if (blockId && EditorManager.scrollToBlockById(blockId)) {
             Toast.show(`⚓ 已定位至目标内容块`, 'success');
@@ -175,19 +245,20 @@ window.navigateToUniDocHook = async (hookUrl) => {
         return;
     }
 
-    // 情况 B：目标在另一篇文章里 -> 从 FileTree 缓存匹配目标文件并切换打开
+    // 情况 B：目标在另一篇文章内
     const targetFile = (typeof FileTree !== 'undefined' && Array.isArray(FileTree.currentFilesCache))
         ? FileTree.currentFilesCache.find(f => f.path === targetPath || f.name === fileName)
         : null;
 
     if (!targetFile) {
+        HookHistoryStack.pop();
+        updateHookBackPillUI();
         return Toast.show(`未找到关联文档 [${fileName}]，请检查是否已重命名或删除`, 'warning');
     }
 
     Toast.show(`⚡ 正在瞬移至 [${fileName}]...`, 'info');
     await handleFileSelected(targetFile);
 
-    // 等待画布 DOM 渲染完成后，精准滚动并金色闪烁高亮目标块！
     if (blockId) {
         setTimeout(() => {
             const found = EditorManager.scrollToBlockById(blockId);
@@ -726,6 +797,8 @@ async function initApp() {
     if (typeof EditorManager !== 'undefined') await EditorManager.init();
     if (typeof LinkEnhancer !== 'undefined') LinkEnhancer.init(EditorManager);
     if (typeof CodeEnhancer !== 'undefined') CodeEnhancer.init(EditorManager);
+    if (typeof PixelRunner !== 'undefined') PixelRunner.init();
+    if (typeof PixelSnow !== 'undefined') PixelSnow.init();
     if (typeof SyncManager !== 'undefined') await SyncManager.init();
     if (typeof Connector !== 'undefined') Connector.init(EditorManager);
     
@@ -771,6 +844,8 @@ async function initApp() {
     // 🌟 监听画布内容变更：若已打开文档则走 SyncManager 实时同步；若在首页未打开任何文档，则自动激活“新草稿 · 点击保存”状态！
     if (typeof EditorManager !== 'undefined') {
         EditorManager.onChange((latestContent) => {
+            if (typeof PixelRunner !== 'undefined') PixelRunner.checkVisibility();
+            if (typeof PixelSnow !== 'undefined') PixelSnow.checkState();
             if (AppState.currentFilePath) {
                 if (typeof SyncManager !== 'undefined') {
                     SyncManager.onLocalEdit(latestContent);

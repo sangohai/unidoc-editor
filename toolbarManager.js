@@ -40,7 +40,7 @@ const ToolbarManager = {
             const idx = cleaned.indexOf('FORMAT_ITALIC');
             if (idx !== -1) cleaned.splice(idx + 1, 0, 'FORMAT_MARK');
             else cleaned.push('FORMAT_MARK');
-        }
+        }   
         if (!cleaned.includes('INSERT_CODE_BLOCK')) {
             const idx = cleaned.indexOf('FORMAT_IMAGE');
             if (idx !== -1) cleaned.splice(idx + 1, 0, 'INSERT_CODE_BLOCK');
@@ -63,6 +63,7 @@ const ToolbarManager = {
         }
 
         this._bindMarkColorPickerEvents();
+        this._initHorizontalScrollArrows();
         
         const btnSave = document.getElementById('btn-save-toolbar');
         if (btnSave) {
@@ -158,6 +159,43 @@ const ToolbarManager = {
             const dropdownBtn = toolMarkWrap?.querySelector('[data-bs-toggle="dropdown"]');
             if (dropdownBtn) bootstrap.Dropdown.getInstance(dropdownBtn)?.hide();
         });
+    },
+
+    // 🌟 v2.8.3 单行横向滑动工具栏 < > 箭头智能显隐与点击滑动
+    _initHorizontalScrollArrows() {
+        const scroller = document.getElementById('editor-toolbar-content');
+        const btnLeft = document.getElementById('toolbar-scroll-left');
+        const btnRight = document.getElementById('toolbar-scroll-right');
+        if (!scroller || !btnLeft || !btnRight || scroller.dataset.scrollBound === 'true') return;
+        scroller.dataset.scrollBound = 'true';
+
+        btnLeft.addEventListener('click', (e) => {
+            e.preventDefault();
+            scroller.scrollBy({ left: -160, behavior: 'smooth' });
+        });
+        btnRight.addEventListener('click', (e) => {
+            e.preventDefault();
+            scroller.scrollBy({ left: 160, behavior: 'smooth' });
+        });
+
+        scroller.addEventListener('scroll', () => this._updateScrollArrows(), { passive: true });
+        window.addEventListener('resize', () => this._updateScrollArrows());
+    },
+
+    _updateScrollArrows() {
+        const scroller = document.getElementById('editor-toolbar-content');
+        const btnLeft = document.getElementById('toolbar-scroll-left');
+        const btnRight = document.getElementById('toolbar-scroll-right');
+        if (!scroller || !btnLeft || !btnRight) return;
+
+        const maxScroll = scroller.scrollWidth - scroller.clientWidth;
+        if (maxScroll <= 4) {
+            btnLeft.classList.add('d-none');
+            btnRight.classList.add('d-none');
+            return;
+        }
+        btnLeft.classList.toggle('d-none', scroller.scrollLeft <= 2);
+        btnRight.classList.toggle('d-none', scroller.scrollLeft >= maxScroll - 2);
     },
 
     updateForLanguage(lang) {
@@ -317,5 +355,6 @@ const ToolbarManager = {
         });
 
         this.container.appendChild(customizeGroup);
+        requestAnimationFrame(() => this._updateScrollArrows());
     }
 };

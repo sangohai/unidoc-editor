@@ -48,6 +48,39 @@ const FileTree = {
         return [];
     },
 
+    // 🌟 v2.8.4 记录并读取每篇文章的访问次数 (纯本地 0 网络开销)
+    _getVisitStats() {
+        try {
+            return JSON.parse(localStorage.getItem('unidoc_doc_visits') || '{}');
+        } catch (e) {
+            return {};
+        }
+    },
+
+    recordFileVisit(path) {
+        if (!path) return;
+        const stats = this._getVisitStats();
+        stats[path] = (stats[path] || 0) + 1;
+        try {
+            localStorage.setItem('unidoc_doc_visits', JSON.stringify(stats));
+        } catch (e) {}
+        this._refreshVisitBarsUI();
+    },
+
+    _refreshVisitBarsUI() {
+        if (!this.container) return;
+        const stats = this._getVisitStats();
+        const maxVisits = Math.max(1, ...Object.values(stats));
+        this.container.querySelectorAll('.file-row').forEach(row => {
+            const p = row.dataset.path;
+            const count = stats[p] || 0;
+            const pct = count > 0 ? Math.max(6, Math.round((count / maxVisits) * 100)) : 0;
+            const bar = row.querySelector('.file-visit-bar');
+            if (bar) bar.style.width = `${pct}%`;
+            row.title = count > 0 ? `${row.dataset.name} (已访问 ${count} 次)` : row.dataset.name;
+        });
+    },
+
     // 🌟 核心修复 1：本机新建或重命名文档成功后，0 毫秒立即注入左侧列表并高亮（不等待 GitHub API 索引延迟！）
     upsertFileLocally(fileObj) {
         if (!fileObj || !fileObj.path) return;
@@ -229,6 +262,11 @@ const FileTree = {
 
             rowDiv.appendChild(itemDiv);
             rowDiv.appendChild(actionDiv);
+
+            const visitBar = document.createElement('div');
+            visitBar.className = 'file-visit-bar';
+            visitBar.style.width = '0%';
+            rowDiv.appendChild(visitBar);
             
             rowDiv.addEventListener('click', () => {
                 if (typeof AppState !== 'undefined' && !AppState.isDirty && !AppState.hasUnsavedHomeDraft) {
@@ -256,7 +294,7 @@ const FileTree = {
             });
 
             this.container.appendChild(rowDiv);
-        });
+        }); this._refreshVisitBarsUI();
     },
 
     setActive(path) {
