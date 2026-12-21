@@ -49,6 +49,9 @@ const Connector = {
                 case 'MERGE_ALL_BLOCKS':
                     if (this.engine.mergeAllTextBlocks) this.engine.mergeAllTextBlocks();
                     break;
+                case 'INSERT_CODE_BLOCK':
+                    if (this.engine.insertCodeWindowBlock) this.engine.insertCodeWindowBlock(payload || '');
+                    break;
                 case 'FORMAT_DOCUMENT':
                     this.engine.formatCodeDocument();
                     break;

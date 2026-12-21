@@ -10,6 +10,7 @@ const ToolbarManager = {
         'FORMAT_ITALIC': { icon: 'fa-italic', title: '斜体选中文字 <em>', showIn: ['markdown'] },
         'FORMAT_LINK': { icon: 'fa-link', title: '插入超链接 <a>', showIn: ['markdown'] },
         'FORMAT_IMAGE': { icon: 'fa-regular fa-image', title: '插入图片 <figure>', showIn: ['markdown'] },
+        'INSERT_CODE_BLOCK': { icon: 'fa-code', color: 'text-success', title: '插入独立代码 / Mermaid 编辑窗口', showIn: ['markdown'] },
         'FOLD_ALL': { icon: 'fa-compress', color: 'text-primary', title: '折叠全部 <details>', showIn: ['markdown'] },
         'UNFOLD_ALL': { icon: 'fa-expand', color: 'text-primary', title: '展开全部 <details>', showIn: ['markdown'] },
         'FORMAT_DOCUMENT': { icon: 'fa-wand-magic-sparkles', title: '原生排版', text: '原生排版', showIn: ['json', 'yaml'] },
@@ -39,6 +40,11 @@ const ToolbarManager = {
             const idx = cleaned.indexOf('FORMAT_ITALIC');
             if (idx !== -1) cleaned.splice(idx + 1, 0, 'FORMAT_MARK');
             else cleaned.push('FORMAT_MARK');
+        }
+        if (!cleaned.includes('INSERT_CODE_BLOCK')) {
+            const idx = cleaned.indexOf('FORMAT_IMAGE');
+            if (idx !== -1) cleaned.splice(idx + 1, 0, 'INSERT_CODE_BLOCK');
+            else cleaned.push('INSERT_CODE_BLOCK');
         }
         if (!cleaned.includes('MERGE_ALL_BLOCKS')) {
             const idx = cleaned.indexOf('SANITIZE_FORMAT');

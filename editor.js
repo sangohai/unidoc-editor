@@ -566,6 +566,29 @@ const EditorManager = {
         this._triggerChange();
     },
 
+    // 🌟 v2.8.1 插入独立微型代码 / Mermaid 编辑窗口块 (彻底范围锁定，绝不嵌套)
+    insertCodeWindowBlock(initialCode = '') {
+        if (this.isReadOnly || !this.canvas) return;
+        const cleanCode = initialCode ? this._sanitizePlainText(initialCode) : '// 在此编写代码或 Mermaid 流程图 (支持 Tab 缩进)...';
+        const codeBlock = this.createBlockElement('pre', cleanCode);
+
+        // 总是作为顶层独立 Block 插入，绝不允许嵌套在段落或其他块内部
+        if (this.activeBlock && this.canvas.contains(this.activeBlock)) {
+            this.activeBlock.after(codeBlock);
+        } else {
+            this.canvas.appendChild(codeBlock);
+        }
+
+        if (typeof CodeEnhancer !== 'undefined') {
+            CodeEnhancer.enhanceCodeBlock(codeBlock);
+        }
+
+        codeBlock.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        this._focusBlock(codeBlock, !initialCode);
+        this._triggerChange();
+        if (typeof TelemetryManager !== 'undefined') TelemetryManager.recordAction('INSERT_CODE_BLOCK');
+    },
+
     insertExternalImageBlock(url, captionText = '') {
         if (this.isReadOnly || !this.canvas || !url) return;
         const cleanUrl = this._sanitizePlainText(url).trim();
@@ -665,6 +688,42 @@ const EditorManager = {
             cleanText: this._sanitizePlainText(clone.textContent || '').trim(),
             rawHtml: block.outerHTML
         };
+    },
+
+    // 🌟 v2.8.2 复制当前块的跨文章内联 Hook 链接 (格式: unidoc://文件名#块ID)
+    async copyActiveBlockHook() {
+        if (!this.activeBlock) return;
+        if (typeof AppState === 'undefined' || !AppState.currentFilePath) {
+            return Toast.show('请先保存当前文档后再复制跨文章 Hook', 'warning');
+        }
+        const fileName = AppState.currentFilePath.replace(/^notes\//, '');
+        const blockId = this.activeBlock.getAttribute('data-block-id');
+        if (!blockId) return;
+
+        const hookUrl = `unidoc://${encodeURIComponent(fileName)}#${blockId}`;
+        try {
+            await navigator.clipboard.writeText(hookUrl);
+            Toast.show(`⚓ 已复制块 Hook！粘贴到任意文档即可跨文章瞬移至此块`, 'success');
+            if (typeof TelemetryManager !== 'undefined') TelemetryManager.recordAction('HOOK_COPY');
+        } catch (err) {
+            Toast.show(`Hook 链接: ${hookUrl}`, 'info');
+        }
+    },
+
+    // 🌟 跨文章瞬移到达后，平滑滚屏并金色闪烁高亮目标 Block
+    scrollToBlockById(blockId) {
+        if (!this.canvas || !blockId) return false;
+        const target = this.canvas.querySelector(`.unidoc-block[data-block-id="${blockId}"]`);
+        if (!target) return false;
+
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.classList.remove('hook-target-flash');
+        void target.offsetWidth; // 强制重置动画
+        target.classList.add('hook-target-flash');
+        this._updatePillPosition(target);
+
+        setTimeout(() => target.classList.remove('hook-target-flash'), 2400);
+        return true;
     },
 
     _triggerChange() {
@@ -774,7 +833,7 @@ const EditorManager = {
             </div>
 
             <span class="border-end mx-1" style="height: 12px;"></span>
-
+            <button type="button" class="pill-btn" data-pill-action="copy-hook" title="复制此块的跨文章内联 Hook 链接 (⚓)"><i class="fa-solid fa-anchor text-primary"></i></button>
             <button type="button" class="pill-btn" data-pill-action="add" title="在下方新建段落块 (Ctrl+Enter)"><i class="fa-solid fa-plus text-success"></i></button>
             <button type="button" class="pill-btn" data-pill-action="delete" title="删除此块"><i class="fa-solid fa-trash-can text-danger"></i></button>
         `;
@@ -799,6 +858,7 @@ const EditorManager = {
                 else if (action === 'split-down') this.splitActiveBlock('down');
                 else if (action === 'merge-up') this.mergeBlock(this.activeBlock, 'up');
                 else if (action === 'merge-down') this.mergeBlock(this.activeBlock, 'down');
+                else if (action === 'copy-hook') this.copyActiveBlockHook();
                 else if (action === 'add') {
                     const newBlock = this.createBlockElement('p', '');
                     this.activeBlock.after(newBlock);
@@ -1433,6 +1493,14 @@ const EditorManager = {
             if (!block) return;
             const tag = block.tagName.toLowerCase();
 
+            // 🌟 代码块 <pre> 专属保护：按 Tab 键插入 4 个空格缩进，绝不跳出编辑窗口！
+            if (tag === 'pre' && e.key === 'Tab') {
+                e.preventDefault();
+                document.execCommand('insertText', false, '    ');
+                this._triggerChange();
+                return;
+            }
+
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
                 const newP = this.createBlockElement('p', '');
@@ -1647,6 +1715,8 @@ const EditorManager = {
 
         requestAnimationFrame(() => {
             if (this.container) this.container.scrollTop = 0;
+            if (typeof LinkEnhancer !== 'undefined') LinkEnhancer.linkifyAllBlocks();
+            if (typeof CodeEnhancer !== 'undefined') CodeEnhancer.enhanceAllCodeBlocks();
         });
     },
 
@@ -1657,6 +1727,8 @@ const EditorManager = {
         }
 
         const cloneCanvas = this.canvas.cloneNode(true);
+        // 🌟 剥离所有代码增强 UI 头部栏与沙盒预览层，确保保存至 GitHub 的源码 100% 纯净！
+        cloneCanvas.querySelectorAll('.code-enhancer-ui').forEach(el => el.remove());
         const blocks = cloneCanvas.querySelectorAll('.unidoc-block');
 
         blocks.forEach(b => {
@@ -1859,6 +1931,7 @@ const EditorManager = {
     togglePreview(isPreviewMode) {
         if (!this.canvas) return '';
         const clone = this.canvas.cloneNode(true);
+        clone.querySelectorAll('.code-block-header').forEach(el => el.remove());
         clone.querySelectorAll('[contenteditable]').forEach(el => el.removeAttribute('contenteditable'));
         clone.querySelectorAll('.unidoc-block').forEach(el => {
             el.classList.remove('active-block', 'dragging-block', 'block-lifted-dragging');

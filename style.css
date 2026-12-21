@@ -922,3 +922,115 @@ figure.unidoc-block[data-media-type="video"] iframe {
 .unidoc-fab-center-dock.is-open .fab-main-plus:hover {
     transform: rotate(45deg) scale(1.08);
 }
+
+/* ================= v2.8.0 智能 Web 链接淡蓝底色填充、伴随胶囊与代码块增强样式 ================= */
+/* 1. Web 链接视觉增强：淡蓝半透明圆角底色 + 精致虚线下划线 (暗黑模式自动适配) */
+.unidoc-canvas a,
+.unidoc-reader-article a {
+    color: #0d6efd;
+    background-color: rgba(13, 110, 253, 0.08);
+    padding: 1px 6px;
+    border-radius: 5px;
+    text-decoration: none;
+    border-bottom: 1px dashed rgba(13, 110, 253, 0.45);
+    word-break: break-all;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+.unidoc-canvas a:hover,
+.unidoc-reader-article a:hover {
+    background-color: rgba(13, 110, 253, 0.18);
+    border-bottom-style: solid;
+}
+[data-bs-theme="dark"] .unidoc-canvas a {
+    color: #6ea8fe;
+    background-color: rgba(110, 168, 254, 0.14);
+    border-bottom-color: rgba(110, 168, 254, 0.45);
+}
+
+/* 2. 链接伴随操作胶囊 ([点击访问] [复制链接] [修改]) */
+.unidoc-link-pill {
+    position: absolute;
+    z-index: 1036;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    background-color: var(--bs-body-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: 50rem;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+}
+
+/* 3. 代码块着色阅读层与顶部栏微调 */
+.code-enhancer-ui.code-color-view {
+    white-space: pre-wrap !important;
+    word-break: break-word;
+    font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.9em;
+    line-height: 1.65;
+    cursor: pointer;
+}
+.code-enhancer-ui.code-sandbox-preview svg {
+    max-width: 100%;
+    height: auto;
+}
+
+/* ================= v2.8.1 独立微型代码编辑窗口范围锁定样式 ================= */
+pre.unidoc-block {
+    max-height: 460px;
+    overflow-y: auto !important;
+    border-left: 4px solid #198754 !important; /* 翡翠绿左侧边线标识独立代码编辑窗口 */
+    box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+pre.unidoc-block > code {
+    min-height: 54px;
+    outline: none !important;
+}
+
+/* ================= v2.8.1 修复补丁：切断 <pre> 的 pre-wrap，且保护 FontAwesome <i> 图标字体 ================= */
+.code-enhancer-ui.code-block-header,
+.code-enhancer-ui.code-block-header *:not(i),
+.code-enhancer-ui.code-sandbox-preview {
+    white-space: normal !important;
+    font-family: var(--editor-font-family) !important;
+    line-height: 1.4 !important;
+}
+.code-enhancer-ui.code-block-header i {
+    white-space: normal !important;
+}
+.code-enhancer-ui.code-block-header .dropdown-menu {
+    min-width: 135px !important;
+    padding: 4px !important;
+}
+.code-enhancer-ui.code-block-header .dropdown-item {
+    padding: 5px 10px !important;
+}
+
+/* ================= v2.8.2 跨文章内联 Hook 链接与金色闪烁定位特效 ================= */
+/* 专属紫罗兰色内部 Hook 链接 (与蓝色外部 Web 链接一眼区分) */
+.unidoc-canvas a.unidoc-hook-link,
+.unidoc-reader-article a.unidoc-hook-link {
+    color: #6f42c1 !important;
+    background-color: rgba(111, 66, 193, 0.1) !important;
+    border-bottom: 1px solid rgba(111, 66, 193, 0.45) !important;
+    font-weight: 500;
+}
+.unidoc-canvas a.unidoc-hook-link:hover,
+.unidoc-reader-article a.unidoc-hook-link:hover {
+    background-color: rgba(111, 66, 193, 0.2) !important;
+}
+[data-bs-theme="dark"] .unidoc-canvas a.unidoc-hook-link {
+    color: #c29ffa !important;
+    background-color: rgba(194, 159, 250, 0.16) !important;
+}
+
+/* 跨文章瞬移到达目标 Block 时的金色呼吸闪烁高亮动画 */
+@keyframes unidocHookFlash {
+    0%   { box-shadow: 0 0 0 0 rgba(255, 193, 7, 0.75); background-color: rgba(255, 193, 7, 0.28); }
+    50%  { box-shadow: 0 0 0 8px rgba(255, 193, 7, 0); background-color: rgba(255, 193, 7, 0.12); }
+    100% { box-shadow: 0 0 0 0 rgba(255, 193, 7, 0); background-color: transparent; }
+}
+.unidoc-block.hook-target-flash {
+    animation: unidocHookFlash 1.1s ease-out 2;
+    border-color: #ffc107 !important;
+}

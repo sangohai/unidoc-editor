@@ -80,23 +80,61 @@ const ClipboardManager = {
         if (!hasImage) {
             const plainText = clipboardData.getData('text/plain');
             if (plainText) {
-                const trackerRegex = /[\u200B-\u200D\uFEFF\u202A-\u202E]/;
+                const trackerRegex = /[\u200B-\u200D\uFEFF\u202A-\u202E]/g;
+                const hadTracker = trackerRegex.test(plainText);
+                const cleanText = plainText.replace(trackerRegex, '');
+
+                // 🌟 模式 A & B：若当前光标不在 <pre> 代码块里，且粘贴内容具备明显的多行代码/JSON/Mermaid 特征 -> 自动独立生成微型代码窗口块！
+                const activeTag = this.editorMgr.activeBlock?.tagName?.toLowerCase();
+                if (this.editorMgr.currentLanguage === 'markdown' && activeTag !== 'pre' && this._looksLikeCodeSnippet(cleanText)) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    // 若粘贴的是带 ``` 包裹的 Markdown 代码围栏，自动剥离首尾围栏符号保留纯净代码
+                    const strippedCode = cleanText.trim().replace(/^```[a-zA-Z0-9_-]*\r?\n/, '').replace(/\r?\n```$/, '');
+                    this.editorMgr.insertCodeWindowBlock(strippedCode);
+                    Toast.show('💻 已自动识别为代码片段，独立生成代码编辑窗口！', 'success');
+                    return;
+                }
+
                 const htmlData = clipboardData.getData('text/html');
                 const hasDirtyExternalHtml = htmlData && (htmlData.includes('style=') || htmlData.includes('<span') || htmlData.includes('<div'));
 
-                if (trackerRegex.test(plainText)) {
+                if (hadTracker) {
                     e.preventDefault();
                     e.stopPropagation();
-                    const cleanText = plainText.replace(/[\u200B-\u200D\uFEFF\u202A-\u202E]/g, '');
                     this.editorMgr.replaceSelection(cleanText);
                     Toast.show('🛡️ 已拦截并清洗掉隐形追踪代码！', 'info');
                 } else if (hasDirtyExternalHtml) {
                     e.preventDefault();
                     e.stopPropagation();
-                    this.editorMgr.replaceSelection(plainText);
+                    this.editorMgr.replaceSelection(cleanText);
                 }
             }
         }
+    },
+
+    // 🌟 轻量级多行代码特征嗅探器 (识别 Markdown围栏、Mermaid、JSON、HTML/SVG、JS/Python/CSS/SQL 等)
+    _looksLikeCodeSnippet(text) {
+        const t = (text || '').trim();
+        if (!t || !t.includes('\n')) return false; // 单行普通文本不误判为独立代码块
+
+        // 1. 明确带有 ``` 代码围栏
+        if (/^```[\s\S]+```$/.test(t)) return true;
+        // 2. Mermaid 流程图语法
+        if (/^(graph\s+(TD|TB|BT|RL|LR)|flowchart\s+|sequenceDiagram|classDiagram|stateDiagram|erDiagram|gantt|pie\b|mindmap)/i.test(t)) return true;
+        // 3. 标准多行 JSON 对象或数组
+        if ((t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']'))) {
+            try { JSON.parse(t); return true; } catch (e) {}
+        }
+        // 4. HTML / SVG 片段
+        if (/^(<!DOCTYPE|<html|<svg|<div|<section|<style|<script)/i.test(t) && /<\/[a-z]+>/i.test(t)) return true;
+        // 5. 常见编程语言高密度关键字 + 语法符号 (满足至少 2 项特征防误判普通中文文章)
+        const lines = t.split('\n');
+        let score = 0;
+        if (/\b(function|const|let|var|import|export|class|return|async|await|def|elif|SELECT|CREATE TABLE)\b/.test(t)) score++;
+        if (/[{};]/.test(t) && /=>|\(\)|\[|\]/.test(t)) score++;
+        if (lines.filter(l => /^\s{2,}/.test(l)).length >= 2) score++; // 多行规律缩进
+        return score >= 2;
     },
 
     // ==========================================

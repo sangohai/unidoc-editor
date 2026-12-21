@@ -156,6 +156,48 @@ async function handleFileSelected(file) {
     }
 }
 
+// 🌟 v2.8.2 跨文章内联 Hook 瞬移跳转引擎 (解析 unidoc://文件名#块ID ➔ 秒切文档 + 精准定位闪烁)
+window.navigateToUniDocHook = async (hookUrl) => {
+    if (!hookUrl || !hookUrl.startsWith('unidoc://')) return;
+    const raw = hookUrl.replace('unidoc://', '');
+    const [encodedFile, blockId] = raw.split('#');
+    const fileName = decodeURIComponent(encodedFile || '').trim();
+    if (!fileName) return;
+
+    const targetPath = fileName.startsWith('notes/') ? fileName : `notes/${fileName}`;
+    if (typeof TelemetryManager !== 'undefined') TelemetryManager.recordAction('HOOK_JUMP');
+
+    // 情况 A：目标就在当前已经打开的这篇文章里 -> 直接平滑滚屏定位！
+    if (AppState.currentFilePath === targetPath) {
+        if (blockId && EditorManager.scrollToBlockById(blockId)) {
+            Toast.show(`⚓ 已定位至目标内容块`, 'success');
+        }
+        return;
+    }
+
+    // 情况 B：目标在另一篇文章里 -> 从 FileTree 缓存匹配目标文件并切换打开
+    const targetFile = (typeof FileTree !== 'undefined' && Array.isArray(FileTree.currentFilesCache))
+        ? FileTree.currentFilesCache.find(f => f.path === targetPath || f.name === fileName)
+        : null;
+
+    if (!targetFile) {
+        return Toast.show(`未找到关联文档 [${fileName}]，请检查是否已重命名或删除`, 'warning');
+    }
+
+    Toast.show(`⚡ 正在瞬移至 [${fileName}]...`, 'info');
+    await handleFileSelected(targetFile);
+
+    // 等待画布 DOM 渲染完成后，精准滚动并金色闪烁高亮目标块！
+    if (blockId) {
+        setTimeout(() => {
+            const found = EditorManager.scrollToBlockById(blockId);
+            if (!found) {
+                Toast.show(`已打开 [${fileName}]，但原目标块可能已被删除或合并`, 'info');
+            }
+        }, 180);
+    }
+};
+
 async function saveCurrentFile() {
     // 🌟 核心特性：如果当前在首页（未打开任何已有文件），用户点击保存或按 Ctrl+S 时，
     // 自动捕捉首页预留 Block 中的内容，弹出“新建文件”对话框提醒用户输入文档名称与选择格式！
@@ -682,6 +724,8 @@ async function initApp() {
     FileTree.init(handleFileSelected, handleDeleteFile, window.handleRenameFile);
     
     if (typeof EditorManager !== 'undefined') await EditorManager.init();
+    if (typeof LinkEnhancer !== 'undefined') LinkEnhancer.init(EditorManager);
+    if (typeof CodeEnhancer !== 'undefined') CodeEnhancer.init(EditorManager);
     if (typeof SyncManager !== 'undefined') await SyncManager.init();
     if (typeof Connector !== 'undefined') Connector.init(EditorManager);
     

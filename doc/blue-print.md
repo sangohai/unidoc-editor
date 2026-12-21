@@ -1,34 +1,32 @@
 ---
-title: UniDoc Editor 系统架构蓝图 (V2.6.2 A/B/C 三层管线与多媒体速记完全体)
+title: UniDoc Editor 系统架构蓝图 (V2.8.2 RoD 插件化双链与全能代码沙盒架构)
 project: UniDoc Editor
-current_snapshot: v2.6.2-multimedia-complete
-architecture: Serverless Frontend-Only PWA (App Code Repo + Dedicated Notes Data Repo)
+current_snapshot: v2.8.2-rod-plugins-hook
+architecture: Serverless Frontend-Only PWA (App Code Repo + Dedicated Notes Data Repo + RoD Micro-Plugins)
 core_engine: 3-Tier Native Block Engine (Layer A Text Sanitizer -> Layer B Native Tags -> Layer C JS & LLM Controller)
 state_management: Middleware Bus (connector.js)
-sync_engine: Google Keep Style (IndexedDB Local-First + 10s Smart Heartbeat + 0-100% Fluid Progress Sync Pill)
-media_engine: HTML5 Canvas Auto-Compression (<=2MB Freemium Cap) + External Image/Video Blocks (MP4/YouTube/Bilibili)
+sync_engine: Google Keep Style (IndexedDB Local-First + 20s/60s Throttled Heartbeat + 0-100% Fluid Progress Sync Pill)
+telemetry_engine: Passive Browser Runtime Diagnostics (PerformanceObserver + Error Breadcrumbs + LLM-Ready JSON)
+media_engine: HTML5 Canvas Auto-Compression (<=2MB Freemium Cap) + External Image/Video Blocks
 ---
 
-# 🧩 一、 系统全局架构与三层内核模型 (Single Source of Truth)
+# 🧩 一、 系统全局架构与 RoD 插件化模型 (Single Source of Truth)
 
-## 1. 核心三层解耦内核 (`editor.js`)
-- **Layer A [基础层：文字预处理净水管道 (`TextFoundation`)]**：
-  - 任何文字进入画布前，统一经由 `_sanitizePlainText()`、`_cleanBlockInnerHtml()` 与 `_isNodeEffectivelyEmpty()` 处理。
-  - 自动剥离零宽隐形追踪字符 (`\u200B-\u200D\uFEFF`)、异常不换行空格 (`\u00A0` / `&nbsp;`)、首尾冗余 `<br>` 及无效幽灵空块，产出 100% 纯净的文字底座。
-- **Layer B [表现层：原生 `<tags>` 双向叠加引擎 (`TagPresentation`)]**：
-  - **块级内容标签 (L2 Blocks)**：
-    - `<p>` (普通段落)、`<h1>~<h5>` (五级章节标题)、`<details><summary>` (原生折叠收纳块)、`<blockquote>` (引用灵感块)、`<ul>/<ol>` (列表块)、`<pre><code>` (纵向 `pre-wrap` 无损代码/Mermaid 结构块)。
-    - **多媒体图片块**：`<figure data-image-tier="standard"><img src="..." data-src="..."><figcaption>图注</figcaption></figure>`（支持本地/手机相册上传 `<=2MB` 自动压缩 + 外部图片 URL 直链）。
-    - **多媒体视频块**：`<figure data-media-type="video" data-video-url="..."><video|iframe ...><figcaption>视频笔记</figcaption></figure>`（智能识别 `.mp4/.webm` 原生直链及 YouTube / Bilibili / Vimeo 16:9 响应式内嵌播放器）。
-  - **行内修饰标签 (L3 Inline Tags)**：
-    - `<strong>`, `<em>`, `<code>`（支持再次点击自动剥离标签的双向 Toggle 开关）、`<a href="...">`。
-    - `<mark>`（顶部工具栏全圆形 UI 荧光笔调色盘：5 色圆形预设 + 圆形自定义颜色拾取器 + 已选颜色圆形预览 + 一键清除高亮）。
-- **Layer C [控制层：JS 交互调度与 LLM 块级输出 (`BlockController`)]**：
-  - **移动端 Android 系统 `{剪切|复制}` 菜单防遮挡黑科技**：点击荧光笔瞬间调用 `lockSelectionAndDismissNativeMenu()`，将选区锁入 `_lockedMarkRange` 快照并主动释放原生水滴驱散 Android 系统悬浮框。
-  - **底部正中 `[➕]` 展开式圆形快捷舱 (`#unidoc-fab-dock`)**：平时仅在屏幕底部正中悬浮 1 枚 `[➕]` 按钮（彻底避开段落右下角 `⠿` 拖拽锚点），点击后弹性展开 `[段落 Block]`、`[🖼️ 图片 Block]`、`[🎬 视频 Block]` 3 枚圆形子按钮。
-  - **120FPS 块级拖拽物理引擎**：右下角专属 `⠿` 锚点、按住 0ms 凸起浓缩为 72px 名片、18px 指尖高敏连续换位、天地双锁防越界。
-  - **面向 LLM 的单块提取接口**：`getActiveBlockPayload()` 一键提取任意块的 `{ blockId, tag, cleanText, rawHtml }`。
+## 1. 核心三层解耦内核 (`editor.js`) + 双仓库分离
+- **双仓库物理分离**：应用代码仓 (`unidoc-editor`, Public Pages) 与私人数据仓 (`unidoc-notes`, Private Vault) 彻底解耦。
+- **Layer A [基础层]**：`_sanitizePlainText()`、`_cleanBlockInnerHtml()`、`_isNodeEffectivelyEmpty()`，统一净化隐形字符与无效空块。
+- **Layer B [表现层]**：严格坚持扁平化单层原生 Block 树（禁止块嵌套），涵盖 `<p>`, `<h1>~<h5>`, `<details>`, `<figure>` (图片/视频), `<blockquote>`, `<ul>/<ol>`, `<pre><code>` 以及行内 `<strong>`, `<em>`, `<code>`, `<mark>`, `<a>`。
+- **Layer C [控制层]**：120FPS 右下角 `⠿` 物理拖拽与天地双锁、大块视口吸顶跟随胶囊、向下合并 0 回弹锁、移动端 Android 系统菜单防遮挡驱散机制、底部正中 `[➕]` 展开式快捷舱、以及 `getActiveBlockPayload()` 单块 LLM 提取接口。
 
-## 2. 首页速记建档流与全量实时同步 (`main.js` & `syncManager.js` & `fileTree.js`)
-- **首页零门槛速记流**：刚打开应用在首页预留 Block 输入/粘贴内容后，顶栏胶囊变为 `📝 新草稿 · 点击保存`；点击胶囊保存时自动提取首行文字作为推荐文件名弹出命名与格式选择框 (`#newFileModal`)；若未保存直接点击左侧切换其他文档，自动弹出醒目的 `#unsavedDraftModal` 消息面板提醒命名保存。
-- **新建文档 0 延迟上榜与跨端目录同步 (`fileTree.js`)**：本机新建文档通过 `upsertFileLocally()` 0ms 注入左侧列表并高亮（免疫 GitHub 目录索引延迟）；前台 10 秒智能心跳同时同步【当前文档内容】、【星标置顶状态】与【新建/删除文档目录树】。
+## 2. RoD 轻量独立插件生态（零源码污染原则）
+所有新增增强功能均严格拆分为 **~150 行左右的独立运行态插件**，不污染保存至 GitHub 的纯净文档源码：
+1. **`linkEnhancer.js`（智能 Web 链接 + 跨文章内联 Hook 瞬移插件）**：
+   - 自动识别外部 `http(s)://`（淡蓝圆角底色）与内部 `unidoc://文件名#块ID`（专属紫罗兰色 `⚓` 胶囊）。
+   - 支持点击唤出伴随胶囊 (`[点击访问 / 瞬移前往]`、`[复制链接]`、`[实时修改]`)，阅读器与 `Ctrl+点击` 直接跳转。
+   - 配合跟随菜单 `[⚓ 复制块 Hook]` 与 `window.navigateToUniDocHook()`，实现跨文章秒速切换、平滑滚动至目标块并触发 2 次金色光晕闪烁定位。
+2. **`codeEnhancer.js`（全能代码块识别高亮 + 特定代码沙盒预览插件）**：
+   - 独立微型代码编辑窗口 (`<pre>` 范围锁定、翡翠绿左边界、`max-height: 460px` 内部滚动、支持 `Tab` 键 4 空格缩进)。
+   - 支持顶部工具栏 `[</> 插入代码]` 及 `clipboardManager.js` 多行代码/JSON/Mermaid 粘贴自动嗅探独立成块。
+   - 右上角极简 `☰` 汉堡下拉菜单收纳：`highlight.js` 全语言自动着色阅读（双击切回编辑）、一键复制纯净代码，以及针对 **HTML / SVG / JSON / Mermaid** 的一键隔离沙盒/矢量图表预览（保存时自动剥离 `.code-enhancer-ui`）。
+3. **`telemetryManager.js`（低能耗 Browser Runtime 遥测诊断插件）**：
+   - 依托 `PerformanceObserver` 与 `onerror / unhandledrejection / console.error` 零侵入捕获网络延迟与报错面包屑，纯内存累加切后台落盘，一键导出 LLM-Ready 脱敏 JSON。
