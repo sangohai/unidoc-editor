@@ -130,7 +130,7 @@ async function handleFileSelected(file) {
     FileTree.setActive(file.path);
     if (typeof PixelRunner !== 'undefined') PixelRunner.checkVisibility();
     if (typeof FileTree !== 'undefined' && typeof FileTree.recordFileVisit === 'function') {
-        FileTree.recordFileVisit(file.path);
+        
     }
     if (typeof SyncManager !== 'undefined') {
         try {

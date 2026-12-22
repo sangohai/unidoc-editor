@@ -287,7 +287,9 @@ const SyncManager = {
                 isDirty: false,
                 updatedAt: Date.now()
             });
-
+            if (typeof SettingsManager !== 'undefined' && typeof SettingsManager.incrementDocEditCount === 'function') {
+                SettingsManager.incrementDocEditCount(targetPath);
+            }
             this._updateStatusUI('CLOUD_SYNCED');
             if (!isSilent) Toast.show('☁️ 已同步至 GitHub 云端', 'success');
         } catch (error) {
@@ -334,7 +336,9 @@ const SyncManager = {
                 isDirty: false,
                 updatedAt: Date.now()
             });
-
+            if (typeof SettingsManager !== 'undefined' && typeof SettingsManager.incrementDocEditCount === 'function') {
+                SettingsManager.incrementDocEditCount(targetPath);
+            }
             this._updateStatusUI('CLOUD_SYNCED');
             Toast.show('✨ 跨设备并发修改已按块级时间戳无感合并！', 'success');
         } catch (retryErr) {

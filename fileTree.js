@@ -48,36 +48,27 @@ const FileTree = {
         return [];
     },
 
-    // 🌟 v2.8.4 记录并读取每篇文章的访问次数 (纯本地 0 网络开销)
-    _getVisitStats() {
-        try {
-            return JSON.parse(localStorage.getItem('unidoc_doc_visits') || '{}');
-        } catch (e) {
-            return {};
+    // 🌟 v2.8.7 读取跨端云端同步的每篇文章修改次数 (唯一真理源: SettingsManager)
+    _getEditCounts() {
+        if (typeof SettingsManager !== 'undefined' && typeof SettingsManager.getDocEditCounts === 'function') {
+            return SettingsManager.getDocEditCounts();
         }
-    },
-
-    recordFileVisit(path) {
-        if (!path) return;
-        const stats = this._getVisitStats();
-        stats[path] = (stats[path] || 0) + 1;
-        try {
-            localStorage.setItem('unidoc_doc_visits', JSON.stringify(stats));
-        } catch (e) {}
-        this._refreshVisitBarsUI();
+        return {};
     },
 
     _refreshVisitBarsUI() {
         if (!this.container) return;
-        const stats = this._getVisitStats();
-        const maxVisits = Math.max(1, ...Object.values(stats));
+        const stats = this._getEditCounts();
+        const counts = Object.values(stats).filter(v => typeof v === 'number' && v > 0);
+        const maxEdits = Math.max(1, ...counts);
+
         this.container.querySelectorAll('.file-row').forEach(row => {
             const p = row.dataset.path;
             const count = stats[p] || 0;
-            const pct = count > 0 ? Math.max(6, Math.round((count / maxVisits) * 100)) : 0;
+            const pct = count > 0 ? Math.max(8, Math.round((count / maxEdits) * 100)) : 0;
             const bar = row.querySelector('.file-visit-bar');
             if (bar) bar.style.width = `${pct}%`;
-            row.title = count > 0 ? `${row.dataset.name} (已访问 ${count} 次)` : row.dataset.name;
+            row.title = count > 0 ? `${row.dataset.name} (跨端累计修改 ${count} 次)` : `${row.dataset.name} (暂无修改记录)`;
         });
     },
 

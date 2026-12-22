@@ -87,20 +87,37 @@ const PixelSnow = {
         if (!this.layerEl) return;
         if (this.layerEl.querySelectorAll('.pixel-snowflake').length >= this.maxFlakes) return;
 
+        // 🌟 随机掉落池：雪花占大头 (60%)，随机穿插惊喜图案 🎄圣诞树 / 🎁礼物 / 🧀奶酪！
+        const roll = Math.random();
+        let symbol = '❄';
+        let burstPalette = ['#74c0fc', '#a5d8ff', '#ffffff', '#e7f5ff']; // 冰雪蓝白碎屑
+
+        if (roll < 0.14) {
+            symbol = '🎄';
+            burstPalette = ['#2b8a3e', '#51cf66', '#ff6b6b', '#ffd43b']; // 圣诞红绿金碎屑
+        } else if (roll < 0.28) {
+            symbol = '🎁';
+            burstPalette = ['#ff6b6b', '#fcc419', '#cc5de8', '#339af0']; // 礼盒彩带碎屑
+        } else if (roll < 0.40) {
+            symbol = '🧀';
+            burstPalette = ['#ffd43b', '#fab005', '#fff3bf', '#fd7e14']; // 金黄奶酪碎屑
+        } else if (roll < 0.65) {
+            symbol = '✦';
+        }
+
         const flake = document.createElement('div');
         flake.className = 'pixel-snowflake';
-        // 纯像素十字星/方格雪花符号，配合复古像素风样式
-        flake.innerText = Math.random() > 0.45 ? '❄' : '✦';
+        flake.innerText = symbol;
 
         const leftPct = 6 + Math.random() * 88;
         const sizePx = Math.random() > 0.5 ? 30 : 24;
-        const durationSec = 7 + Math.random() * 5; // 7~12秒缓慢舒缓飘落
+        const durationSec = 7 + Math.random() * 5;
 
         flake.style.left = `${leftPct}%`;
         flake.style.fontSize = `${sizePx}px`;
         flake.style.animationDuration = `${durationSec}s`;
 
-        // 🌟 点击任意像素雪花 -> 原地爆开成 8 颗方格像素小雪花碎屑并消散！
+        // 点击任意图案 -> 原地爆开成 8 颗专属配色的方格像素碎屑！
         flake.addEventListener('pointerdown', (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -110,31 +127,31 @@ const PixelSnow = {
             const cy = rect.top - layerRect.top + rect.height / 2;
 
             flake.remove();
-            this._burstPixelParticles(cx, cy);
-            if (navigator.vibrate) { try { navigator.vibrate(10); } catch (err) {} }
+            this._burstPixelParticles(cx, cy, burstPalette);
+            if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) {} }
         });
 
         flake.addEventListener('animationend', () => flake.remove());
         this.layerEl.appendChild(flake);
     },
 
-    // 在点击坐标 (cx, cy) 生成 8 颗向四周爆裂飞溅的方格像素碎屑
-    _burstPixelParticles(cx, cy) {
+    // 根据图案专属配色，在点击坐标 (cx, cy) 爆裂出 8 颗复古方格像素碎屑
+    _burstPixelParticles(cx, cy, colors) {
         if (!this.layerEl) return;
-        const colors = ['#74c0fc', '#a5d8ff', '#ffffff', '#38d9a9', '#ffe066'];
+        const palette = colors || ['#74c0fc', '#a5d8ff', '#ffffff', '#38d9a9', '#ffe066'];
         const count = 8;
 
         for (let i = 0; i < count; i++) {
             const p = document.createElement('div');
             p.className = 'pixel-snow-spark';
             const angle = (Math.PI * 2 * i) / count + (Math.random() * 0.4 - 0.2);
-            const dist = 22 + Math.random() * 26;
+            const dist = 24 + Math.random() * 28;
             const dx = Math.round(Math.cos(angle) * dist);
             const dy = Math.round(Math.sin(angle) * dist);
 
             p.style.left = `${cx}px`;
             p.style.top = `${cy}px`;
-            p.style.backgroundColor = colors[i % colors.length];
+            p.style.backgroundColor = palette[i % palette.length];
             p.style.setProperty('--dx', `${dx}px`);
             p.style.setProperty('--dy', `${dy}px`);
 

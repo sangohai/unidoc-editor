@@ -6,6 +6,7 @@ const SettingsManager = {
     data: {
         pinned: [],
         snippets: [],
+        docEditCounts: {},
         toolbarLayout: [
             'UNDO', 'REDO', '|',
             'FORMAT_BOLD', 'FORMAT_ITALIC', 'FORMAT_MARK', 'FORMAT_LINK', 'FORMAT_IMAGE', '|',
@@ -44,6 +45,7 @@ const SettingsManager = {
             }
             if (!Array.isArray(this.data.snippets)) this.data.snippets = [];
             if (!Array.isArray(this.data.pinned)) this.data.pinned = [];
+            if (!this.data.docEditCounts || typeof this.data.docEditCounts !== 'object') this.data.docEditCounts = {};
             if (!Array.isArray(this.data.toolbarLayout)) {
                 this.data.toolbarLayout = [
                     'UNDO', 'REDO', '|',
@@ -76,6 +78,16 @@ const SettingsManager = {
                 console.log('⚡ [SettingsManager] 侦测到多端配置 SHA 更新，正在拉取最新指纹并自动重试写入...');
                 try {
                     const latestFile = await GitHubAPI.getFile(this.path);
+                    try {
+                        const remoteData = JSON.parse(latestFile.content);
+                        if (remoteData && remoteData.docEditCounts) {
+                            Object.keys(remoteData.docEditCounts).forEach(k => {
+                                const remVal = remoteData.docEditCounts[k] || 0;
+                                const locVal = this.data.docEditCounts[k] || 0;
+                                this.data.docEditCounts[k] = Math.max(remVal, locVal);
+                            });
+                        }
+                    } catch (e) {}
                     this.sha = latestFile.sha;
                     const retryContent = JSON.stringify(this.data, null, 2);
                     const newSha = await GitHubAPI.saveFile(this.path, retryContent, this.sha, 'Sync UniDoc Settings (Auto-Resolved)');
@@ -94,6 +106,30 @@ const SettingsManager = {
 
     getPinned() {
         return Array.isArray(this.data.pinned) ? this.data.pinned : [];
+    },
+
+    getDocEditCounts() {
+        return (this.data && this.data.docEditCounts && typeof this.data.docEditCounts === 'object')
+            ? this.data.docEditCounts
+            : {};
+    },
+
+    incrementDocEditCount(filePath) {
+        if (!filePath) return;
+        if (!this.data.docEditCounts || typeof this.data.docEditCounts !== 'object') {
+            this.data.docEditCounts = {};
+        }
+        this.data.docEditCounts[filePath] = (this.data.docEditCounts[filePath] || 0) + 1;
+
+        if (typeof FileTree !== 'undefined' && typeof FileTree._refreshVisitBarsUI === 'function') {
+            FileTree._refreshVisitBarsUI();
+        }
+
+     // 防抖 2 秒后静默同步至云端 .unidoc-settings.json (自带 409 SHA 冲突自愈)
+        clearTimeout(this._editCountSaveTimer);
+        this._editCountSaveTimer = setTimeout(() => {
+            this.save().catch(() => {});
+        }, 2000);
     },
 
     async togglePin(filePath) {
