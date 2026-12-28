@@ -15,6 +15,7 @@ const ToolbarManager = {
         'UNFOLD_ALL': { icon: 'fa-expand', color: 'text-primary', title: '展开全部 <details>', showIn: ['markdown'] },
         'FORMAT_DOCUMENT': { icon: 'fa-wand-magic-sparkles', title: '原生排版', text: '原生排版', showIn: ['json', 'yaml'] },
         'SELECT_ALL': { icon: 'fa-object-group', title: '全选', showIn: ['all'] },
+        'TOGGLE_MULTI_SELECT': { icon: 'fa-list-check', color: 'text-primary', title: '多选 / 批量删除 Block 块', showIn: ['markdown'] },
         'SANITIZE_FORMAT': { icon: 'fa-eraser', title: '清洗无效空行与冗余格式', showIn: ['all'] },
         'MERGE_ALL_BLOCKS': { icon: 'fa-layer-group', color: 'text-info', title: '一键将所有文字块合并为一个块', showIn: ['markdown'] },
         'GARBAGE_COLLECT': { icon: 'fa-recycle', color: 'text-danger', title: '清理无用图片', showIn: ['all'] },
@@ -51,7 +52,12 @@ const ToolbarManager = {
             if (idx !== -1) cleaned.splice(idx + 1, 0, 'MERGE_ALL_BLOCKS');
             else cleaned.push('MERGE_ALL_BLOCKS');
         }
-        return cleaned;
+        if (!cleaned.includes('TOGGLE_MULTI_SELECT')) {
+            const idx = cleaned.indexOf('SELECT_ALL');
+            if (idx !== -1) cleaned.splice(idx + 1, 0, 'TOGGLE_MULTI_SELECT');
+            else cleaned.push('TOGGLE_MULTI_SELECT');
+        }
+            return cleaned;
     },
 
     init(layoutArray) {

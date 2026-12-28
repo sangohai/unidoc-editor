@@ -1189,3 +1189,65 @@ pre.unidoc-block > code {
     0%   { transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(1.2); opacity: 1; }
     100% { transform: translate(-50%, -50%) translate3d(var(--dx), var(--dy), 0) scale(0.3); opacity: 0; }
 }
+
+/* ================= v2.9.0 多选 Block 模式与批量删除悬浮条样式 ================= */
+.unidoc-canvas.multi-select-mode .unidoc-block {
+    cursor: pointer !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    padding-left: 36px !important;
+    border: 1.5px dashed rgba(13, 110, 253, 0.35) !important;
+}
+
+/* 每个块左侧自动浮现圆形勾选框 */
+.unidoc-canvas.multi-select-mode .unidoc-block::before {
+    content: "" !important;
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2px solid var(--bs-secondary-color);
+    background-color: var(--bs-body-bg);
+    opacity: 1 !important;
+    pointer-events: none;
+    transition: all 0.15s ease;
+}
+
+/* 被选中的 Block 高亮蓝色微光 + 实心蓝圆白勾 */
+.unidoc-canvas.multi-select-mode .unidoc-block.batch-selected {
+    background-color: rgba(13, 110, 253, 0.12) !important;
+    border: 1.5px solid #0d6efd !important;
+}
+.unidoc-canvas.multi-select-mode .unidoc-block.batch-selected::before {
+    content: "✓" !important;
+    background-color: #0d6efd;
+    border-color: #0d6efd;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: bold;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+}
+
+/* 底部批量操作悬浮条 */
+.unidoc-batch-bar {
+    position: absolute;
+    left: 50%;
+    bottom: 22px;
+    transform: translateX(-50%);
+    z-index: 1030;
+    background-color: #212529;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 50rem;
+    padding: 6px 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.32);
+    white-space: nowrap;
+}

@@ -3,7 +3,7 @@
 const TelemetryManager = {
     storageKey: 'unidoc_telemetry_v2',
     cloudPath: 'notes/.unidoc-telemetry.json',
-    appVersion: 'v2.8.7-christmas-edition',
+    appVersion: 'v2.9.0-lts-mainline',
 
     // 内存聚合状态树 (LLM 友好型自描述 JSON 结构)
     state: null,

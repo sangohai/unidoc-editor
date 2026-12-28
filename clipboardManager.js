@@ -97,7 +97,24 @@ const ClipboardManager = {
                 }
 
                 const htmlData = clipboardData.getData('text/html');
+                // 🌟 检测外部右键复制的富文本是否包含块级或行内结构语义 (如标题/段落/列表/加粗/代码块/链接)
+                const hasRichSemanticHtml = htmlData && /<(h[1-6]|p|ul|ol|li|strong|b|em|blockquote|pre|a)\b/i.test(htmlData);
                 const hasDirtyExternalHtml = htmlData && (htmlData.includes('style=') || htmlData.includes('<span') || htmlData.includes('<div'));
+
+                // 🌟 选项 A：粘贴来自网页/AI 的右键复制富文本 -> 彻底洗净脏 style/class/隐形字符，同时 100% 保留标题、加粗、列表、代码块与链接即时生成纯净 Block！
+                if (this.editorMgr.currentLanguage === 'markdown' && activeTag !== 'pre' && hasRichSemanticHtml && typeof this.editorMgr.insertSanitizedHtmlBlocks === 'function') {
+                    // 仅当粘贴的是多行内容或包含明显富文本语义块时走语义洗净成块；单行短词直接保留行内插入更自然
+                    const isMultiBlockOrRich = cleanText.includes('\n') || /<(h[1-6]|ul|ol|blockquote|pre)\b/i.test(htmlData);
+                    if (isMultiBlockOrRich) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const ok = this.editorMgr.insertSanitizedHtmlBlocks(htmlData);
+                        if (ok) {
+                            Toast.show(hadTracker ? '🛡️ 已洗净隐形码与外部脏样式，并保留排版结构！' : '✨ 已洗净外部脏样式，完整保留标题/列表/加粗结构！', 'success');
+                            return;
+                        }
+                    }
+                }
 
                 if (hadTracker) {
                     e.preventDefault();

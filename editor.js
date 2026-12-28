@@ -57,6 +57,8 @@ const EditorManager = {
 
         // 3. 绑定 C 层全局控制事件流
         this._bindCanvasEvents();
+        
+        this._bindBatchBarEvents();
 
         // 4. 初始化默认空段落块
         this.setContent('', 'markdown');
@@ -587,6 +589,143 @@ const EditorManager = {
         this._focusBlock(codeBlock, !initialCode);
         this._triggerChange();
         if (typeof TelemetryManager !== 'undefined') TelemetryManager.recordAction('INSERT_CODE_BLOCK');
+    },
+    // 🌟 v2.8.8 外部富文本语义洗净与即时成块引擎 (选项 A：洗掉所有脏 style/class/span，
+    // 完整保留 <h1>~<h5>/<strong>/<em>/<ul>/<ol>/<pre>/<a> 并即时生成纯净 Block！)
+    insertSanitizedHtmlBlocks(dirtyHtml) {
+        if (!this.canvas || this.isReadOnly || !dirtyHtml) return false;
+
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(dirtyHtml, 'text/html');
+        const body = doc.body;
+        if (!body) return false;
+
+        // 1. 彻底销毁所有危险或无意义的外部垃圾节点
+        body.querySelectorAll('script, style, meta, link, iframe, button, svg, input, noscript').forEach(el => el.remove());
+
+        // 2. 递归清洗行内节点，只保留纯净的白名单语义标签 (<strong>, <em>, <code>, <a>, <mark>, <br>)，彻底扒光外部 style/class/id！
+        const cleanInlineHtml = (containerEl) => {
+            const walkClean = (node) => {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    return this._sanitizePlainText(node.nodeValue).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                }
+                if (node.nodeType !== Node.ELEMENT_NODE) return '';
+                const tag = node.tagName.toLowerCase();
+                if (tag === 'br') return '<br>';
+
+                const childrenHtml = Array.from(node.childNodes).map(walkClean).join('');
+                if (!childrenHtml && tag !== 'img') return '';
+
+                if (tag === 'strong' || tag === 'b') return `<strong>${childrenHtml}</strong>`;
+                if (tag === 'em' || tag === 'i') return `<em>${childrenHtml}</em>`;
+                if (tag === 'code') return `<code>${childrenHtml}</code>`;
+                if (tag === 'mark') return `<mark>${childrenHtml}</mark>`;
+                if (tag === 'a') {
+                    const href = node.getAttribute('href') || '';
+                    if (/^(https?|unidoc):\/\//i.test(href)) {
+                        return `<a href="${href}" target="_blank" rel="noopener noreferrer" class="unidoc-auto-link">${childrenHtml}</a>`;
+                    }
+                    return childrenHtml;
+                }
+                // 其余外部杂牌标签 (<span>, <font>, <div> 等) 全部剥壳，只留内部干净文字与合法子标签！
+                return childrenHtml;
+            };
+            return this._cleanBlockInnerHtml(Array.from(containerEl.childNodes).map(walkClean).join(''));
+        };
+
+        // 3. 扁平化提取所有顶层块级语义节点 (支持穿透外部网页的多层嵌套 <div>/<section>/<article>)
+        const blockTags = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'blockquote', 'pre'];
+        const extractedBlocks = [];
+
+        const collectBlocks = (parentNode) => {
+            let inlineBuffer = '';
+            const flushInlineBuffer = () => {
+                const cleaned = this._cleanBlockInnerHtml(inlineBuffer);
+                if (cleaned && cleaned.replace(/<[^>]+>/g, '').trim().length > 0) {
+                    extractedBlocks.push(this.createBlockElement('p', cleaned));
+                }
+                inlineBuffer = '';
+            };
+
+            Array.from(parentNode.childNodes).forEach(child => {
+                if (child.nodeType === Node.TEXT_NODE) {
+                    const txt = this._sanitizePlainText(child.nodeValue);
+                    if (txt.trim()) inlineBuffer += txt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    return;
+                }
+                if (child.nodeType !== Node.ELEMENT_NODE) return;
+
+                const tag = child.tagName.toLowerCase();
+                if (blockTags.includes(tag)) {
+                    flushInlineBuffer();
+                    if (tag === 'pre') {
+                        child.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+                        const codeTxt = this._sanitizePlainText(child.textContent || '').trim();
+                        if (codeTxt) extractedBlocks.push(this.createBlockElement('pre', codeTxt));
+                    } else if (tag === 'ul' || tag === 'ol') {
+                        const lis = Array.from(child.querySelectorAll(':scope > li'))
+                            .map(li => cleanInlineHtml(li))
+                            .filter(Boolean);
+                        if (lis.length > 0) {
+                            extractedBlocks.push(this.createBlockElement(tag, lis.map(html => `<li>${html}</li>`).join('')));
+                        }
+                    } else {
+                        const mappedTag = (tag === 'h6') ? 'h5' : tag;
+                        const inner = cleanInlineHtml(child);
+                        if (inner) extractedBlocks.push(this.createBlockElement(mappedTag, inner));
+                    }
+                } else if (['div', 'section', 'article', 'main', 'header', 'footer', 'aside', 'table', 'tbody', 'tr'].includes(tag)) {
+                    // 穿透网页包裹层继续寻找内部的真实块级语义标签
+                    flushInlineBuffer();
+                    collectBlocks(child);
+                } else {
+                    // 行内标签归入行内缓冲
+                    inlineBuffer += cleanInlineHtml({ childNodes: [child] });
+                }
+            });
+            flushInlineBuffer();
+        };
+
+        collectBlocks(body);
+        if (extractedBlocks.length === 0) return false;
+
+        // 4. 将洗净后的原生块优雅插入画布 (如果当前块是空的 <p>，直接替换它，不留多余空行！)
+        let insertAnchor = (this.activeBlock && this.canvas.contains(this.activeBlock))
+            ? this.activeBlock
+            : this.canvas.lastElementChild;
+
+        const isAnchorEmptyP = insertAnchor
+            && insertAnchor.tagName.toLowerCase() === 'p'
+            && this._isNodeEffectivelyEmpty(insertAnchor);
+
+        let lastInserted = null;
+        if (isAnchorEmptyP) {
+            const firstNew = extractedBlocks.shift();
+            insertAnchor.replaceWith(firstNew);
+            lastInserted = firstNew;
+        } else {
+            lastInserted = insertAnchor;
+        }
+
+        extractedBlocks.forEach(newBlock => {
+            if (lastInserted) {
+                lastInserted.after(newBlock);
+                lastInserted = newBlock;
+            } else {
+                this.canvas.appendChild(newBlock);
+                lastInserted = newBlock;
+            }
+        });
+
+        // 5. 自动触发链接增强与代码块高亮徽标
+        if (typeof LinkEnhancer !== 'undefined') LinkEnhancer.linkifyAllBlocks();
+        if (typeof CodeEnhancer !== 'undefined') CodeEnhancer.enhanceAllCodeBlocks();
+
+        if (lastInserted) {
+            this._focusBlock(lastInserted, false);
+        }
+        this._triggerChange();
+        return true;
     },
 
     insertExternalImageBlock(url, captionText = '') {
@@ -1452,6 +1591,16 @@ const EditorManager = {
         });
 
         this.canvas.addEventListener('click', (e) => {
+            if (this.isMultiSelectMode) {
+                e.preventDefault();
+                e.stopPropagation();
+            const block = e.target.closest('.unidoc-block');
+            if (block) {
+                block.classList.toggle('batch-selected');
+                this._updateBatchBarCount();
+                }
+            return;
+            }
             const block = e.target.closest('.unidoc-block');
             if (block) {
                 this._updatePillPosition(block);
@@ -1560,6 +1709,43 @@ const EditorManager = {
                 }
             }
 
+            if ((e.key === 'Backspace' || e.key === 'Delete') && !this.isMultiSelectMode) {
+             const sel = window.getSelection();
+             if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+                 const range = sel.getRangeAt(0);
+                 const startBlock = range.startContainer.nodeType === 1
+                     ? range.startContainer.closest('.unidoc-block')
+                     : range.startContainer.parentElement?.closest('.unidoc-block');
+                 const endBlock = range.endContainer.nodeType === 1
+                     ? range.endContainer.closest('.unidoc-block')
+                     : range.endContainer.parentElement?.closest('.unidoc-block');
+
+                 // 判断选区是否直接包裹了整个 canvas 或跨越了多个不同的 Block
+            const isWholeCanvasSelected = (range.commonAncestorContainer === this.canvas);
+            if (isWholeCanvasSelected || (startBlock && endBlock && startBlock !== endBlock)) {
+                    e.preventDefault();
+                    const allBlocks = Array.from(this.canvas.querySelectorAll('.unidoc-block'));
+                    const touchedBlocks = allBlocks.filter(b => sel.containsNode(b, true));
+                    if (touchedBlocks.length > 0) {
+                        if (touchedBlocks.length >= allBlocks.length && allBlocks.length > 2) {
+                            if (!confirm(`确定要一次性清空全部 ${touchedBlocks.length} 个内容块吗？(清空后可按 Ctrl+Z 撤销)`)) return;
+                        }
+                        touchedBlocks.forEach(b => b.remove());
+                        if (this.canvas.children.length === 0) {
+                            const emptyP = this.createBlockElement('p', '');
+                            this.canvas.appendChild(emptyP);
+                            this._focusBlock(emptyP, true);
+                        } else {
+                            this._focusBlock(this.canvas.firstElementChild, true);
+                        }
+                        this.hideBlockControls();
+                        this._triggerChange();
+                        Toast.show(`🗑️ 已一次性删除 ${touchedBlocks.length} 个 Block！(Ctrl+Z 可撤销)`, 'success');
+                    }
+                        return;
+                    }
+                }
+            }
             if (e.key === 'Backspace') {
                 const text = block.innerText.replace(/\n/g, '').trim();
                 if (text === '' && tag !== 'figure' && this.canvas.children.length > 1) {
@@ -1582,6 +1768,7 @@ const EditorManager = {
     },
 
     setContent(content, lang = 'markdown') {
+        if (this.isMultiSelectMode) this.toggleMultiSelectMode(false);
         if (!this.canvas) return;
         this.setLanguage(lang);
         this.canvas.innerHTML = '';
@@ -1902,6 +2089,85 @@ const EditorManager = {
         Toast.show('已全选画布内容', 'success');
     },
 
+    toggleMultiSelectMode(forceState = null) {
+        if (this.isReadOnly || this.currentLanguage !== 'markdown') return;
+        const nextState = (forceState !== null) ? Boolean(forceState) : !this.isMultiSelectMode;
+        this.isMultiSelectMode = nextState;
+
+        const batchBar = document.getElementById('unidoc-batch-bar');
+        const fabDock = document.getElementById('unidoc-fab-dock');
+
+        if (this.isMultiSelectMode) {
+            this.hideBlockControls();
+            if (document.activeElement && typeof document.activeElement.blur === 'function') {
+                document.activeElement.blur();
+            }
+         // 临时关闭所有块的可编辑态，防止手机点击勾选时弹出软键盘
+            this.canvas.querySelectorAll('[contenteditable="true"]').forEach(el => {
+                el.setAttribute('data-was-ce', 'true');
+                el.setAttribute('contenteditable', 'false');
+            });
+            this.canvas.classList.add('multi-select-mode');
+            batchBar?.classList.remove('d-none');
+            fabDock?.classList.add('d-none');
+            this._updateBatchBarCount();
+            Toast.show('☑️ 已进入多选模式：点击任意块勾选，底部可一键全选或批量删除', 'info');
+        } else {
+            this.canvas.classList.remove('multi-select-mode');
+            this.canvas.querySelectorAll('.batch-selected').forEach(el => el.classList.remove('batch-selected'));
+            this.canvas.querySelectorAll('[data-was-ce="true"]').forEach(el => {
+                el.setAttribute('contenteditable', 'true');
+                el.removeAttribute('data-was-ce');
+            });
+            batchBar?.classList.add('d-none');
+            fabDock?.classList.remove('d-none');
+        }
+    },
+
+    _updateBatchBarCount() {
+        const count = this.canvas ? this.canvas.querySelectorAll('.unidoc-block.batch-selected').length : 0;
+        const total = this.canvas ? this.canvas.querySelectorAll('.unidoc-block').length : 0;
+        const countEl = document.getElementById('batch-selected-count');
+        const btnAll = document.getElementById('btn-batch-select-all');
+        if (countEl) countEl.innerText = `已选 ${count} 块`;
+        if (btnAll) {
+            btnAll.innerHTML = (count > 0 && count === total)
+                ? '<i class="fa-regular fa-square me-1"></i>取消全选'
+                : '<i class="fa-solid fa-check-double me-1"></i>全选';
+        }
+    },
+
+    _bindBatchBarEvents() {
+        document.getElementById('btn-batch-select-all')?.addEventListener('click', () => {
+            if (!this.canvas || !this.isMultiSelectMode) return;
+            const blocks = Array.from(this.canvas.querySelectorAll('.unidoc-block'));
+            const selectedCount = blocks.filter(b => b.classList.contains('batch-selected')).length;
+            const shouldSelectAll = (selectedCount < blocks.length);
+            blocks.forEach(b => b.classList.toggle('batch-selected', shouldSelectAll));
+            this._updateBatchBarCount();
+        });
+
+        document.getElementById('btn-batch-delete')?.addEventListener('click', () => {
+            if (!this.canvas || !this.isMultiSelectMode) return;
+            const selected = Array.from(this.canvas.querySelectorAll('.unidoc-block.batch-selected'));
+            if (selected.length === 0) return Toast.show('请先点击勾选要删除的 Block 块', 'warning');
+
+            if (!confirm(`确定要批量删除选中的 ${selected.length} 个 Block 块吗？(删除后可按 Ctrl+Z 撤销)`)) return;
+
+            selected.forEach(b => b.remove());
+            if (this.canvas.children.length === 0) {
+                this.canvas.appendChild(this.createBlockElement('p', ''));
+            }
+            this.toggleMultiSelectMode(false);
+            this._triggerChange();
+            Toast.show(`🗑️ 已批量删除 ${selected.length} 个 Block！(Ctrl+Z 可撤销)`, 'success');
+            if (typeof TelemetryManager !== 'undefined') TelemetryManager.recordAction('BATCH_DELETE_BLOCKS');
+        });
+
+        document.getElementById('btn-batch-exit')?.addEventListener('click', () => {
+            this.toggleMultiSelectMode(false);
+        });
+    },
     setAnchor() {
         const sel = window.getSelection();
         if (!sel || sel.rangeCount === 0) return;

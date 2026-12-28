@@ -71,6 +71,9 @@ const Connector = {
                 case 'SELECT_ALL':
                     this.engine.selectAll();
                     break;
+                case 'TOGGLE_MULTI_SELECT':
+                    if (this.engine.toggleMultiSelectMode) this.engine.toggleMultiSelectMode();
+                    break;
                 case 'SET_ANCHOR':
                     this.engine.setAnchor();
                     break;
