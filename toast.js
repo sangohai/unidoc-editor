@@ -1,34 +1,31 @@
-// toast.js - 动态生成 Bootstrap Toast 提示
+// toast.js - 纯原生零依赖 Toast 通知组件 | @version v4.0.0-dev.3
 const Toast = {
-    show(message, type = 'success') {
-        const container = document.querySelector('.toast-container');
-        const id = 'toast-' + Date.now();
-        
-        // 根据类型设置不同的颜色和图标
-        const bgColor = type === 'success' ? 'bg-success' : (type === 'error' ? 'bg-danger' : 'bg-info');
-        const icon = type === 'success' ? 'fa-check-circle' : (type === 'error' ? 'fa-circle-xmark' : 'fa-info-circle');
+    show(message, type = 'info', duration = 2600) {
+        let container = document.querySelector('.toast-container');
+        if (!container) {
+            container = document.createElement('div');
+            container.className = 'toast-container';
+            document.body.appendChild(container);
+        }
 
-        const html = `
-            <div id="${id}" class="toast align-items-center text-white ${bgColor} border-0" role="alert" aria-live="assertive" aria-atomic="true">
-                <div class="d-flex">
-                    <div class="toast-body">
-                        <i class="fa-solid ${icon} me-2"></i>${message}
-                    </div>
-                    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
-                </div>
-            </div>
-        `;
-        
-        container.insertAdjacentHTML('beforeend', html);
-        const toastEl = document.getElementById(id);
-        
-        // 初始化并显示 Toast
-        const toast = new bootstrap.Toast(toastEl, { delay: 3000 });
-        toast.show();
-        
-        // 监听隐藏事件，动画结束后自动从 DOM 中移除元素
-        toastEl.addEventListener('hidden.bs.toast', () => {
-            toastEl.remove();
-        });
+        const iconMap = {
+            info: 'fa-circle-info',
+            success: 'fa-circle-check',
+            warning: 'fa-triangle-exclamation',
+            error: 'fa-circle-xmark'
+        };
+        const safeType = iconMap[type] ? type : 'info';
+
+        const el = document.createElement('div');
+        el.className = `u-toast ${safeType}`;
+        el.innerHTML = `<i class="fa-solid ${iconMap[safeType]}"></i><span>${message}</span>`;
+        container.appendChild(el);
+
+        setTimeout(() => {
+            el.style.opacity = '0';
+            el.style.transform = 'translateY(8px)';
+            el.style.transition = 'opacity 0.2s, transform 0.2s';
+            setTimeout(() => el.remove(), 220);
+        }, duration);
     }
 };

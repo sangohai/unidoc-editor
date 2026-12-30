@@ -1,26 +1,33 @@
-// connector.js - 核心中间件与事件指令总线 (Command Bus & Telemetry)
+// connector.js - 核心中间件与事件指令总线 (v3.0 Pure Core)
 const Connector = {
     engine: null,
-    actionLog: [], 
+    actionLog: [],
 
     init(editorEngineInstance) {
         this.engine = editorEngineInstance;
-        this.log('SYSTEM', 'Connector (中间件) 初始化成功，已接管 Native HTML Block 引擎。');
+        this.log('SYSTEM', 'Connector (中间件) 初始化成功 [v3.0 Pure Core]。');
     },
 
     log(action, payload = '') {
         const time = new Date().toLocaleTimeString();
         const logEntry = `[${time}] COMMAND: ${action} ${payload ? '| VALUE: ' + payload : ''}`;
         this.actionLog.push(logEntry);
+        if (this.actionLog.length > 200) this.actionLog.shift();
         console.log(`%c${logEntry}`, 'color: #0d6efd; font-weight: bold;');
-        // 🌟 零能耗搭车记录：将所有 UI 指令同步记入内存聚合统计器与操作习惯序列链
-        if (action !== 'SYSTEM' && typeof TelemetryManager !== 'undefined') {
-            TelemetryManager.recordAction(action);
-        }
     },
 
     execute(action, payload = null) {
         this.log(action, payload);
+
+        // 容器抽屉指令不强依赖主编辑器状态，可独立触发
+        if (action === 'TOGGLE_WORKBENCH') {
+            if (typeof WorkbenchDrawer !== 'undefined') WorkbenchDrawer.toggle();
+            return;
+        }
+        if (action === 'SEND_TO_WORKBENCH') {
+            if (typeof WorkbenchDrawer !== 'undefined') WorkbenchDrawer.captureFromEditor(payload);
+            return;
+        }
 
         if (!this.engine) {
             return Toast.show('系统错误：底层引擎未就绪', 'error');
@@ -28,16 +35,13 @@ const Connector = {
 
         try {
             switch (action) {
-                // --- 原生行内与块级 HTML 标签指令 ---
+                // --- 基础行内与原生标签指令 ---
                 case 'FORMAT_BOLD':
                 case 'FORMAT_ITALIC':
                 case 'FORMAT_MARK':
                 case 'FORMAT_LINK':
                 case 'FORMAT_IMAGE':
                 case 'FORMAT_CODE':
-                case 'FORMAT_H2':
-                case 'FORMAT_DETAILS':
-                case 'FORMAT_BLOCKQUOTE':
                     this.engine.applyMarkdownFormat(action.split('_')[1].toLowerCase());
                     break;
                 case 'INSERT_TEXT':
@@ -46,44 +50,18 @@ const Connector = {
                 case 'SANITIZE_FORMAT':
                     this.engine.sanitizeFormat();
                     break;
-                case 'MERGE_ALL_BLOCKS':
-                    if (this.engine.mergeAllTextBlocks) this.engine.mergeAllTextBlocks();
-                    break;
                 case 'INSERT_CODE_BLOCK':
                     if (this.engine.insertCodeWindowBlock) this.engine.insertCodeWindowBlock(payload || '');
                     break;
-                case 'FORMAT_DOCUMENT':
-                    this.engine.formatCodeDocument();
-                    break;
 
-                // --- 原生 <details> 树状折叠与 Prompt 提纯指令 ---
-                case 'FOLD_ALL':
-                    this.engine.foldAll();
-                    break;
-                case 'UNFOLD_ALL':
-                    this.engine.unfoldAll();
-                    break;
-                case 'OPTIMIZE_PROMPT':
-                    this.engine.optimizePrompt();
-                    break;
-                
-                // --- 选取与视图类指令 ---
+                // --- 选取与阅读视图 ---
                 case 'SELECT_ALL':
                     this.engine.selectAll();
                     break;
-                case 'TOGGLE_MULTI_SELECT':
-                    if (this.engine.toggleMultiSelectMode) this.engine.toggleMultiSelectMode();
-                    break;
-                case 'SET_ANCHOR':
-                    this.engine.setAnchor();
-                    break;
-                case 'SELECT_TO_HERE':
-                    this.engine.selectToHere();
-                    break;
                 case 'TOGGLE_PREVIEW':
-                    return this.engine.togglePreview(payload); 
+                    return this.engine.togglePreview(payload);
 
-                // --- 环境偏好类指令 ---
+                // --- 全局排版偏好 (CSS 变量，不污染源码) ---
                 case 'CHANGE_LANGUAGE':
                     this.engine.setLanguage(payload);
                     break;
@@ -93,9 +71,14 @@ const Connector = {
                 case 'CHANGE_FONT_FAMILY':
                     document.documentElement.style.setProperty('--editor-font-family', payload);
                     break;
+                case 'CHANGE_LINE_HEIGHT':
+                    document.documentElement.style.setProperty('--editor-line-height', payload);
+                    break;
                 case 'CHANGE_SYNTAX_THEME':
                     if (this.engine.setSyntaxTheme) this.engine.setSyntaxTheme(payload);
                     break;
+
+                // --- 保留的独立实用工具 ---
                 case 'COMMAND_PALETTE':
                     if (window.openCommandPalette) window.openCommandPalette();
                     break;

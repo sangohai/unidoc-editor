@@ -1,1253 +1,524 @@
-/* 基础容器防滚动与动态视口适配 */
+/* style.css - UniDoc v4.0 纯原生零依赖设计系统 (Light/Dark + A整纸 + B分屏容器) | @version v4.0.0-dev.1 */
 :root {
-    --editor-font-size: 15px; 
+    --bg: #ffffff;
+    --bg-sub: #f6f8fa;
+    --bg-hover: #eaeef2;
+    --text: #1f2328;
+    --text-muted: #656d76;
+    --border: #d0d7de;
+    --primary: #0d6efd;
+    --primary-hover: #0b5ed7;
+    --danger: #dc3545;
+    --success: #198754;
+    --warning: #f59e0b;
+    --info: #0dcaf0;
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.08);
+    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.18);
+    --radius: 8px;
+    --radius-lg: 14px;
+
+    --editor-font-size: 15px;
+    --editor-line-height: 1.7;
     --editor-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
+[data-theme="dark"], [data-bs-theme="dark"] {
+    --bg: #16181d;
+    --bg-sub: #1e2128;
+    --bg-hover: #2a2f3a;
+    --text: #e6edf3;
+    --text-muted: #8b949e;
+    --border: #30363d;
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+    --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
 html, body {
-    position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
-    margin: 0; padding: 0; overflow: hidden; display: flex; flex-direction: column;
-    background-color: var(--bs-body-bg) !important; /* 🌟 彻底封杀底层黑色渲染真空区 */
-    overscroll-behavior: none; /* 🌟 阻止移动端键盘弹起后滑动页面导致的视口缩放与黑边 */
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    margin: 0; padding: 0; overflow: hidden;
+    display: flex; flex-direction: column;
+    font-family: var(--editor-font-family);
+    font-size: 14px;
+    color: var(--text);
+    background-color: var(--bg);
+    overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
 }
 
-.workspace, .main-content, .main-content > .position-relative {
-    min-height: 0 !important;
-    min-width: 0 !important;
+/* ================= 通用原生工具类 ================= */
+.u-hidden, .d-none { display: none !important; }
+.u-flex { display: flex; }
+.u-row { display: flex; align-items: center; gap: 6px; }
+.u-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.u-col { display: flex; flex-direction: column; }
+.u-grow { flex: 1 1 auto; min-width: 0; min-height: 0; }
+.u-shrink0 { flex-shrink: 0; }
+.u-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u-muted { color: var(--text-muted); }
+.u-small { font-size: 12px; }
+.u-bold { font-weight: 600; }
+.u-w100 { width: 100%; }
+
+/* 原生按钮系统 */
+.u-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    height: 30px; padding: 0 10px;
+    font-size: 13px; font-weight: 500; line-height: 1;
+    border-radius: 6px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text);
+    cursor: pointer; user-select: none; white-space: nowrap;
+    transition: background-color 0.15s, border-color 0.15s, transform 0.1s;
+}
+.u-btn:hover { background: var(--bg-hover); }
+.u-btn:active { transform: scale(0.97); }
+.u-btn-ghost { background: transparent; border-color: transparent; color: var(--text-muted); }
+.u-btn-ghost:hover { background: var(--bg-hover); color: var(--text); }
+.u-btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.u-btn-primary:hover { background: var(--primary-hover); color: #fff; }
+.u-btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.u-btn-danger:hover { filter: brightness(0.92); color: #fff; }
+.u-btn-outline-danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+.u-btn-outline-danger:hover { background: var(--danger); color: #fff; }
+.u-btn-pill { border-radius: 999px; }
+.u-btn-icon { width: 30px; height: 30px; padding: 0; border-radius: 6px; }
+.u-btn-circle { width: 32px; height: 32px; padding: 0; border-radius: 50%; }
+
+/* 原生表单控件 */
+.u-input, .u-select, .u-textarea {
+    width: 100%; padding: 7px 10px; font-size: 13.5px;
+    color: var(--text); background: var(--bg);
+    border: 1px solid var(--border); border-radius: 6px;
+    outline: none; font-family: inherit;
+    transition: border-color 0.15s;
+}
+.u-input:focus, .u-select:focus, .u-textarea:focus { border-color: var(--primary); }
+.u-textarea { resize: vertical; }
+.u-range { width: 100%; accent-color: var(--primary); cursor: pointer; }
+.u-label { display: block; font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 5px; }
+.u-divider { height: 1px; background: var(--border); margin: 8px 0; border: none; }
+.u-vdivider { width: 1px; height: 18px; background: var(--border); margin: 0 4px; flex-shrink: 0; }
+.u-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 1px 6px; font-size: 10.5px; font-weight: 700;
+    border-radius: 999px; background: rgba(255,255,255,0.92); color: var(--primary);
 }
 
-/* ================= 侧边栏文件项美化 (v2.1.5 整行背景填充与星标高亮) ================= */
-.file-row {
-    cursor: pointer;
-    transition: background-color 0.18s ease, color 0.18s ease;
-    border-radius: 6px;
+/* ================= 顶部导航栏 ================= */
+.u-navbar {
+    height: 48px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; color: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.16);
+    z-index: 20;
 }
-.file-row:hover {
-    background-color: var(--bs-secondary-bg);
+.u-navbar.bg-dark { background: #212529; }
+.u-navbar.bg-primary { background: #0d6efd; }
+.u-navbar.bg-success { background: #198754; }
+.u-navbar .u-brand {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 16px; font-weight: 700; color: #fff; text-decoration: none;
 }
-
-/* 🌟 整行选中背景填充：包含文字区与右侧按钮区统一填充主题蓝 */
-.file-row.active {
-    background-color: #0d6efd !important;
-    color: #ffffff !important;
+.u-navbar .u-nav-btn {
+    background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.22);
+    color: #fff;
 }
-.file-row.active .file-item,
-.file-row.active .icon-indicator,
-.file-row.active .action-btn:not(.star-pinned) {
-    color: #ffffff !important;
-}
-
-.file-row .file-actions { opacity: 0; pointer-events: none; transition: opacity 0.2s; }
-.file-row:hover .file-actions, .file-actions.show-actions, .file-row.active .file-actions {
-    opacity: 1; pointer-events: auto;
-}
+.u-navbar .u-nav-btn:hover { background: rgba(255,255,255,0.22); }
+.u-mobile-only { display: none; }
 @media (max-width: 767.98px) {
-    .file-row .file-actions { opacity: 0.85; pointer-events: auto; }
+    .u-mobile-only { display: inline-flex; }
+    .u-pc-only { display: none !important; }
 }
 
-.file-row .action-btn { cursor: pointer; color: var(--bs-secondary-color); transition: color 0.2s, transform 0.1s; }
-.file-row .fa-pen-to-square:hover { color: var(--bs-info) !important; transform: scale(1.15); }
-.file-row .fa-trash-can:hover { color: var(--bs-danger) !important; transform: scale(1.15); }
-.file-row .fa-star { transition: color 0.2s, transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
-.file-row .fa-star:hover { transform: scale(1.3); }
+/* 0%~100% 动态进度条同步胶囊 */
+.sync-progress-pill {
+    position: relative; overflow: hidden;
+    min-width: 114px; height: 30px; padding: 0 12px;
+    border-radius: 999px; border: 1px solid rgba(255,255,255,0.25);
+    background: rgba(0,0,0,0.35); color: #fff;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; font-size: 12px; font-weight: 700;
+}
+.sync-progress-fill {
+    position: absolute; inset: 0 auto 0 0; height: 100%; z-index: 1;
+    border-radius: 999px;
+    transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s;
+}
+.sync-progress-pill.is-dirty .sync-progress-fill { background: linear-gradient(90deg, #d97706, #f59e0b); }
+.sync-progress-pill.is-syncing .sync-progress-fill { background: linear-gradient(90deg, #0284c7, #06b6d4); }
+.sync-progress-pill.is-offline .sync-progress-fill { background: linear-gradient(90deg, #ea580c, #f97316); }
+.sync-progress-pill.is-synced .sync-progress-fill { background: linear-gradient(90deg, #15803d, #16a34a); }
+.sync-progress-text { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 5px; }
 
-/* 星标置顶永远保持璀璨金色 */
-.star-pinned { color: #ffc107 !important; opacity: 1 !important; filter: drop-shadow(0 0 2px rgba(0,0,0,0.25)); }
+/* ================= 三栏工作区：左侧目录 + A区主编辑 + B区右侧分屏容器 ================= */
+.workspace {
+    flex: 1 1 auto; min-height: 0; min-width: 0;
+    display: flex; overflow: hidden; position: relative;
+}
 
-.file-item { cursor: pointer; user-select: none; font-size: 14px; color: var(--bs-body-color); }
+/* 左侧目录 */
+.u-sidebar {
+    width: 260px; flex-shrink: 0; height: 100%;
+    display: flex; flex-direction: column;
+    background: var(--bg-sub); border-right: 1px solid var(--border);
+    position: relative; z-index: 30;
+}
+.u-sidebar-header {
+    padding: 9px 12px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    font-weight: 700; color: var(--text-muted); font-size: 13px;
+}
+.u-sidebar-search { padding: 8px; border-bottom: 1px solid var(--border); }
+.file-tree { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 8px; }
 
-/* ================= 侧边栏拖拽缩放 (PC端专属) ================= */
+#sidebar-backdrop {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0, 0, 0, 0.45); z-index: 90;
+}
+#sidebar-backdrop.is-open { display: block; }
+
+@media (max-width: 767.98px) {
+    .u-sidebar {
+        position: fixed; top: 0; left: 0; bottom: 0; width: 270px !important;
+        z-index: 100; transform: translateX(-100%);
+        transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1);
+        box-shadow: var(--shadow-lg);
+    }
+    .u-sidebar.is-open { transform: translateX(0); }
+}
+
 #sidebar-resizer {
     position: absolute; top: 0; right: -3px; width: 6px; height: 100%;
-    cursor: col-resize; z-index: 1050; background-color: transparent; transition: background-color 0.2s ease;
+    cursor: col-resize; z-index: 35; background: transparent;
 }
-#sidebar-resizer:hover, #sidebar-resizer.is-resizing { background-color: var(--bs-primary); opacity: 0.6; }
+#sidebar-resizer:hover, #sidebar-resizer.is-resizing { background: var(--primary); opacity: 0.55; }
 
-@media (min-width: 768px) {
-    #sidebarOffcanvas { position: relative !important; }
+/* 左侧文件项与跨端修改热度条 */
+.file-row {
+    position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 10px; margin-bottom: 2px; border-radius: 7px; cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
 }
-
-/* ================= 突破工具栏限制：表情与特殊符号面板 ================= */
-.dropdown-menu.char-picker-panel {
-    width: 268px; max-height: 220px; overflow-y: auto; background-color: var(--bs-body-bg);
-    z-index: 1055 !important; margin-top: 5px;
-}
-.dropdown-menu.char-picker-panel.show { display: flex !important; flex-wrap: wrap; gap: 4px; }
-
-@media (max-width: 767.98px) {
-    .mobile-modal-dropdown.show {
-        position: fixed !important; top: 50% !important; left: 50% !important;
-        transform: translate(-50%, -50%) !important; margin: 0 !important; width: 90vw !important; 
-        max-width: 350px !important; max-height: 60vh !important; overflow-y: auto !important;
-        box-shadow: 0 0 0 100vw rgba(0,0,0,0.5), 0 0.5rem 1rem rgba(0,0,0,0.15) !important; border-radius: 8px;
-        z-index: 1060 !important;
-    }
-    .char-picker-panel.mobile-modal-dropdown.show {
-        display: flex !important; align-content: flex-start;
-    }
-}
-
-.char-btn {
-    cursor: pointer; width: 32px; height: 32px; display: flex; justify-content: center; align-items: center;
-    border-radius: 4px; font-size: 18px; user-select: none; transition: background-color 0.15s, transform 0.1s; color: var(--bs-body-color);
-}
-.char-btn:hover, .char-btn:active { background-color: var(--bs-secondary-bg); transform: scale(1.12); }
-.char-btn.symbol-btn { font-size: 14px; font-family: monospace; font-weight: 600; }
-
-.snippet-list-item { cursor: pointer; transition: background-color 0.2s; }
-.snippet-list-item:hover { background-color: var(--bs-secondary-bg); }
-.snippet-content-preview { max-width: 150px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; color: var(--bs-secondary-color); }
-
-/* ================= Markdown 与阅读通用排版 ================= */
-.markdown-body { font-family: var(--editor-font-family); line-height: 1.75; font-size: var(--editor-font-size); color: inherit; }
-.markdown-body h1, .markdown-body h2 { border-bottom: 1px solid rgba(128,128,128,0.25); padding-bottom: 0.3em; margin-top: 1.2em; margin-bottom: 16px; }
-.markdown-body p, .markdown-body ul, .markdown-body ol { margin-bottom: 16px; }
-.markdown-body code { background-color: rgba(120,120,120,0.15); border-radius: 4px; padding: 0.2em 0.4em; font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace; font-size: 85%; }
-.markdown-body pre { background-color: rgba(128,128,128,0.1); border-radius: 6px; padding: 16px; overflow: auto; }
-.markdown-body pre code { background: transparent; padding: 0; }
-
-/* ================= V2.1.5 Native HTML Block Canvas 专属样式 ================= */
-.unidoc-scroll-container {
-    background-color: var(--bs-body-bg);
-    scroll-behavior: smooth;
-}
-
-.unidoc-canvas {
-    max-width: 840px;
-    min-height: 100%;
-    padding: 36px 24px 140px 24px;
-    font-family: var(--editor-font-family) !important;
-    font-size: var(--editor-font-size) !important;
-    line-height: 1.75;
-    color: var(--bs-body-color);
-    outline: none;
-}
-
-@media (max-width: 767.98px) {
-    .unidoc-canvas {
-        padding: 28px 14px 120px 14px;
-    }
-}
-
-.unidoc-block {
-    position: relative;
-    margin-bottom: 12px;
-    padding: 6px 10px;
-    border-radius: 6px;
-    border: 1px solid transparent;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-    outline: none !important;
-}
-
-.unidoc-block:hover {
-    background-color: rgba(128, 128, 128, 0.04);
-}
-
-.unidoc-block.active-block {
-    background-color: rgba(13, 110, 253, 0.03);
-    border-color: rgba(13, 110, 253, 0.28);
-}
-
-.unidoc-block.dragging-block {
-    opacity: 0.45;
-    border: 2px dashed var(--bs-primary) !important;
-}
-
-p.unidoc-block:empty::before {
-    content: "输入文字 (Enter 换行，Ctrl+Enter 新建段落，或点击上方胶囊分割/转换标签)...";
-    color: var(--bs-secondary-color);
-    opacity: 0.45;
-    pointer-events: none;
-}
-
-/* 原生折叠收纳块 <details> + <summary> */
-details.unidoc-block {
-    background-color: var(--bs-tertiary-bg);
-    border: 1px solid var(--bs-border-color);
-    border-radius: 8px;
-    padding: 8px 14px;
-}
-
-details.unidoc-block > summary {
-    font-weight: 600;
-    cursor: pointer;
-    outline: none;
-    padding: 4px 0;
-    user-select: text;
-}
-
-details.unidoc-block > .details-body {
-    margin-top: 8px;
-    padding-top: 8px;
-    padding-left: 12px;
-    border-top: 1px dashed rgba(128,128,128,0.3);
-    border-left: 2px solid var(--bs-primary);
-    outline: none;
-}
-
-blockquote.unidoc-block {
-    border-left: 4px solid var(--bs-primary);
-    background-color: rgba(13, 110, 253, 0.05);
-    padding: 10px 16px;
-    font-style: italic;
-}
-
-figure.unidoc-block {
-    text-align: center;
-    padding: 12px;
-    background-color: var(--bs-tertiary-bg);
-    border-radius: 8px;
-}
-
-figure.unidoc-block figcaption {
-    margin-top: 8px;
-    font-size: 0.88em;
-    color: var(--bs-secondary-color);
-    outline: none;
-}
-
-.unidoc-canvas mark, .unidoc-reader-article mark {
-    background-color: #ffe58f;
-    color: #212529;
-    padding: 0.1em 0.35em;
-    border-radius: 4px;
-}
-
-/* 悬浮块控制胶囊 (Block Control Pill) */
-.unidoc-block-pill {
-    position: absolute;
-    z-index: 1045;
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 2px 8px;
-    background-color: var(--bs-body-bg);
-    border: 1px solid var(--bs-border-color);
-    border-radius: 20px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
-    transition: top 0.12s ease, left 0.12s ease;
-}
-
-.unidoc-block-pill .pill-btn {
-    border: none;
-    background: transparent;
-    color: var(--bs-secondary-color);
-    font-size: 12px;
-    padding: 2px 6px;
-    border-radius: 4px;
-    cursor: pointer;
-    line-height: 1.2;
-}
-
-.unidoc-block-pill .pill-btn:hover {
-    background-color: var(--bs-secondary-bg);
-    color: var(--bs-primary);
-}
-
-.unidoc-block-pill .pill-drag-handle { cursor: grab; }
-.unidoc-block-pill .pill-drag-handle:active { cursor: grabbing; }
-
-/* 编辑区阅读色彩主题适配 */
-.unidoc-canvas[data-syntax-theme="warm"] { background-color: #fdf6e3; color: #5c4b37; }
-[data-bs-theme="dark"] .unidoc-canvas[data-syntax-theme="warm"] { background-color: #2b261f; color: #d8c8b8; }
-.unidoc-canvas[data-syntax-theme="hacker"] { background-color: #0a0e0a; color: #00ff41; text-shadow: 0 0 2px rgba(0, 255, 65, 0.3); }
-.unidoc-canvas[data-syntax-theme="hacker"] h1, .unidoc-canvas[data-syntax-theme="hacker"] h2, .unidoc-canvas[data-syntax-theme="hacker"] h3 { color: #ffff00; }
-
-/* ================= 🌟 85% 占屏沉浸式阅读器 Msg-Box 专属样式 ================= */
-.reader-modal-dialog {
-    max-width: 85vw !important;
-    width: 85vw !important;
-    height: 85vh !important;
-    margin: 7.5vh auto !important;
-}
-
-@media (max-width: 767.98px) {
-    .reader-modal-dialog {
-        max-width: 95vw !important;
-        width: 95vw !important;
-        height: 90vh !important;
-        margin: 5vh auto !important;
-    }
-}
-
-.reader-modal-content {
-    height: 100% !important;
-    border-radius: 14px !important;
-    overflow: hidden;
-    transition: background-color 0.25s ease, color 0.25s ease;
-}
-
-.unidoc-reader-article {
-    max-width: 780px;
-}
-
-/* 三色纸张背景切换圆点按钮 */
-.reader-bg-btn {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    border: 2px solid rgba(128,128,128,0.4);
-    cursor: pointer;
-    padding: 0;
-    transition: transform 0.15s ease, border-color 0.15s ease;
-}
-.reader-bg-btn:hover { transform: scale(1.15); }
-.reader-bg-btn.active {
-    border-color: #0d6efd;
-    box-shadow: 0 0 0 2px rgba(13, 110, 253, 0.35);
-    transform: scale(1.1);
-}
-
-.bg-opt-white { background-color: #ffffff; }
-.bg-opt-warm  { background-color: #faf3dd; }
-.bg-opt-dark  { background-color: #141414; }
-
-/* 1. 纯白纸张主题 */
-#reader-modal-box[data-reader-bg="white"] {
-    background-color: #ffffff !important;
-    color: #212529 !important;
-}
-#reader-modal-box[data-reader-bg="white"] .reader-modal-header {
-    background-color: #f8f9fa;
-    border-bottom-color: #dee2e6 !important;
-}
-
-/* 2. 护眼淡黄纸张主题 */
-#reader-modal-box[data-reader-bg="warm"] {
-    background-color: #faf3dd !important;
-    color: #3b2f2f !important;
-}
-#reader-modal-box[data-reader-bg="warm"] .reader-modal-header {
-    background-color: #f2e8c9;
-    border-bottom-color: #e2d5b5 !important;
-}
-#reader-modal-box[data-reader-bg="warm"] details.unidoc-block,
-#reader-modal-box[data-reader-bg="warm"] figure.unidoc-block {
-    background-color: rgba(0, 0, 0, 0.04) !important;
-    border-color: rgba(0, 0, 0, 0.12) !important;
-}
-
-/* 3. 暗夜纯黑纸张主题 (字体自动反转为柔和纯白) */
-#reader-modal-box[data-reader-bg="dark"] {
-    background-color: #121212 !important;
-    color: #f1f3f5 !important;
-}
-#reader-modal-box[data-reader-bg="dark"] .reader-modal-header {
-    background-color: #1c1c1c;
-    border-bottom-color: #2c2c2c !important;
-    color: #f1f3f5 !important;
-}
-#reader-modal-box[data-reader-bg="dark"] .unidoc-reader-article,
-#reader-modal-box[data-reader-bg="dark"] .unidoc-reader-article p,
-#reader-modal-box[data-reader-bg="dark"] .unidoc-reader-article h1,
-#reader-modal-box[data-reader-bg="dark"] .unidoc-reader-article h2,
-#reader-modal-box[data-reader-bg="dark"] .unidoc-reader-article h3,
-#reader-modal-box[data-reader-bg="dark"] .unidoc-reader-article li,
-#reader-modal-box[data-reader-bg="dark"] .unidoc-reader-article summary,
-#reader-modal-box[data-reader-bg="dark"] .unidoc-reader-article blockquote {
-    color: #f1f3f5 !important;
-}
-#reader-modal-box[data-reader-bg="dark"] details.unidoc-block,
-#reader-modal-box[data-reader-bg="dark"] figure.unidoc-block {
-    background-color: #1e1e1e !important;
-    border-color: #333333 !important;
-}
-
-/* ================= v2.1.6 专项修复补丁 ================= */
-/* 1. 强制左侧文章列表选中时整行（含文字区与右侧图标区）100% 填充主题蓝 */
+.file-row:hover { background: var(--bg-hover); }
 #file-tree .file-row.active,
-#file-tree .file-row.active .file-item {
-    background-color: #0d6efd !important;
-    color: #ffffff !important;
-}
+#file-tree .file-row.active .file-item { background: var(--primary) !important; color: #fff !important; }
 #file-tree .file-row.active .icon-indicator,
-#file-tree .file-row.active .action-btn:not(.star-pinned) {
-    color: #ffffff !important;
-}
-
-/* 2. 降低跟随胶囊 z-index 至 1020，确保移动端侧边栏抽屉 (z-index: 1045) 打开时胶囊绝对位于抽屉下层 */
-.unidoc-block-pill {
-    z-index: 1020 !important;
-}
-
-/* ================= v2.1.7 阅读器顶栏防挤压与圆形关闭按钮补丁 ================= */
-.reader-bg-btn {
-    width: 24px !important;
-    height: 24px !important;
-    min-width: 24px !important;
-    min-height: 24px !important;
-    flex-shrink: 0 !important;
-    aspect-ratio: 1 / 1;
-    border-radius: 50% !important;
-}
-
-/* ⚪ 里面 × 的极简正圆关闭按钮 (PC 与移动端统一) */
-.reader-close-circle-btn {
-    width: 26px !important;
-    height: 26px !important;
-    min-width: 26px !important;
-    min-height: 26px !important;
-    flex-shrink: 0 !important;
-    border-radius: 50% !important;
-    border: 1.5px solid rgba(128, 128, 128, 0.45);
-    background-color: rgba(128, 128, 128, 0.1);
-    color: inherit;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 13px;
-    padding: 0;
-    cursor: pointer;
-    transition: all 0.15s ease;
-}
-
-.reader-close-circle-btn:hover {
-    background-color: #dc3545;
-    border-color: #dc3545;
-    color: #ffffff !important;
-    transform: scale(1.1);
-}
-
-/* ================= v2.1.10 右下角 ⠿ 专属拖拽锚点与块凸起特效 ================= */
-.unidoc-block {
-    padding-right: 30px !important; /* 为右下角 ⠿ 预留舒适呼吸空间，绝不遮挡末尾文字 */
-    transition: transform 0.15s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
-}
-
-/* 右下角专属拖拽把手 ⠿ */
-.unidoc-corner-drag {
-    position: absolute;
-    z-index: 1025;
-    width: 26px;
-    height: 26px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 6px;
-    background-color: var(--bs-tertiary-bg);
-    border: 1px solid var(--bs-border-color);
-    color: var(--bs-secondary-color);
-    font-size: 13px;
-    cursor: grab;
-    touch-action: none; /* 🌟 核心：锁定触控手势，防止手机上下拖动块时触发浏览器默认页面滑动 */
-    user-select: none;
-    -webkit-user-select: none;
-    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.08);
-    transition: transform 0.12s ease, background-color 0.12s ease, color 0.12s ease;
-}
-
-.unidoc-corner-drag:hover,
-.unidoc-corner-drag.is-dragging-handle {
-    background-color: var(--bs-primary);
-    border-color: var(--bs-primary);
-    color: #ffffff !important;
-    transform: scale(1.12);
-}
-
-.unidoc-corner-drag:active {
-    cursor: grabbing;
-}
-
-/* 🌟 按住右下角 ⠿ 时的 Block 3D 凸起悬浮态 */
-.unidoc-block.block-lifted-dragging {
-    position: relative;
-    z-index: 1030 !important;
-    transform: scale(1.02) translateY(-2px);
-    background-color: var(--bs-body-bg) !important;
-    border: 2px solid var(--bs-primary) !important;
-    box-shadow: 0 14px 32px rgba(13, 110, 253, 0.22), 0 4px 12px rgba(0, 0, 0, 0.15) !important;
-    opacity: 0.96;
-    user-select: none;
-}
-
-/* ================= v2.1.11 120FPS 像素级跟手与 FLIP 丝滑让位动画 ================= */
-.unidoc-block.block-lifted-dragging {
-    will-change: transform;
-    /* 拖拽过程中关闭 transform 的 transition 延迟，确保 1:1 零延迟紧紧贴合手指/鼠标！ */
-    transition: box-shadow 0.2s ease, background-color 0.15s ease, border-color 0.15s ease !important;
-    z-index: 1030 !important;
-}
-
-.unidoc-corner-drag.is-dragging-handle {
-    will-change: top, left;
-    transition: none !important; /* 把手零延迟紧密跟随卡片右下角 */
-}
-
-/* ================= v2.1.12 巨无霸块拖拽态：自动折叠为紧凑名片 ================= */
-.unidoc-block.block-lifted-dragging {
-    max-height: 72px !important; /* 🌟 无论原本有几百行字，拖拽时自动浓缩为 2 行高的精致卡片 */
-    overflow: hidden !important;
-    padding-top: 8px !important;
-    padding-bottom: 8px !important;
-}
-
-/* 浓缩卡片底部柔光渐变遮罩，提示内部有长内容被临时收纳 */
-.unidoc-block.block-lifted-dragging::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 26px;
-    background: linear-gradient(to bottom, transparent, var(--bs-body-bg) 90%);
-    pointer-events: none;
-}
-
-/* ================= v2.1.13 根除大块拖拽残影与上下文大块智能限高 ================= */
-/* 当画布处于拖拽态时，让上下文中超过 180px 的巨无霸大块也临时温和限高，彻底消除身高差乒乓闪烁！ */
-.unidoc-canvas.canvas-is-dragging .unidoc-block:not(.block-lifted-dragging) {
-    max-height: 180px !important;
-    overflow: hidden !important;
-    backface-visibility: hidden;
-    -webkit-backface-visibility: hidden;
-}
-
-/* ================= v2.1.14 手机真机边缘自动滚动满速解放补丁 ================= */
-/* 拖拽进行时：必须强制关闭 smooth 平滑动画与滚动锚定，否则手机真机每帧修改 scrollTop 会被浏览器不断打断重算！ */
-.unidoc-scroll-container.container-is-dragging {
-    scroll-behavior: auto !important;
-    overflow-anchor: none !important;
-    -webkit-overflow-scrolling: auto !important;
-}
-
-.unidoc-canvas.canvas-is-dragging {
-    overflow-anchor: none !important;
-}
-
-/* ================= v2.4.5 智能同步胶囊、多彩荧光笔色卡与 Mermaid 防挤压补丁 ================= */
-/* 1. 方案 A：顶栏合体智能动态同步胶囊 */
-.sync-pill-btn {
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    background-color: rgba(255, 255, 255, 0.08);
-    color: rgba(255, 255, 255, 0.85);
-    transition: all 0.2s ease;
-}
-.sync-pill-btn.is-synced {
-    border-color: rgba(25, 135, 84, 0.45);
-    background-color: rgba(25, 135, 84, 0.18);
-    color: #75b798 !important;
-}
-.sync-pill-btn.is-dirty {
-    border-color: #ffc107;
-    background-color: #ffc107;
-    color: #212529 !important;
-    font-weight: 600;
-    box-shadow: 0 0 10px rgba(255, 193, 7, 0.4);
-}
-.sync-pill-btn.is-syncing {
-    border-color: #0dcaf0;
-    background-color: rgba(13, 202, 240, 0.2);
-    color: #0dcaf0 !important;
-}
-.sync-pill-btn.is-offline {
-    border-color: #fd7e14;
-    background-color: rgba(253, 126, 20, 0.2);
-    color: #fd7e14 !important;
-}
-
-/* 2. 原生荧光笔 <mark> 调色盘圆形色卡 */
-.mark-swatch-btn {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    border: 2px solid rgba(0, 0, 0, 0.15);
-    cursor: pointer;
-    transition: transform 0.12s ease, box-shadow 0.12s ease;
-}
-.mark-swatch-btn:hover {
-    transform: scale(1.18);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
-}
-
-/* 3. Mermaid 源码块与 <pre><code> 从上到下自然纵向结构 (保留全部换行与缩进，取消横向滚动条) */
-pre.unidoc-block,
-.unidoc-canvas pre,
-.unidoc-reader-article pre {
-    overflow-x: hidden !important;
-    white-space: pre-wrap !important;       /* 🌟 100% 保留从上到下的换行与空格结构，超宽自动向下折行 */
-    word-wrap: break-word !important;
-    word-break: break-word !important;
-    background-color: var(--bs-tertiary-bg);
-    border: 1px solid var(--bs-border-color);
-    border-radius: 8px;
-    padding: 14px 16px !important;
-}
-pre.unidoc-block > code,
-.unidoc-canvas pre > code,
-.unidoc-reader-article pre > code {
+#file-tree .file-row.active .action-btn:not(.star-pinned) { color: #fff !important; }
+.file-item {
+    flex: 1; min-width: 0;
     display: block;
-    width: 100%;
-    white-space: pre-wrap !important;       /* 🌟 从上到下完整显示原来的多行结构 */
-    font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
-    font-size: 0.9em;
-    line-height: 1.65;
-}
-
-/* ================= v2.5.0 0%~100% 流体进度条同步胶囊与顶栏收纳样式 ================= */
-.sync-progress-pill {
-    min-width: 118px;
-    height: 30px;
-    border: 1px solid rgba(255, 255, 255, 0.22) !important;
-    background-color: rgba(0, 0, 0, 0.35) !important;
-    padding: 0 12px !important;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
-}
-
-.sync-progress-fill {
-    position: absolute;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    height: 100%;
-    z-index: 1;
-    border-radius: 50rem;
-    transition: width 0.38s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s ease;
-}
-
-/* 不同阶段的进度条流体色彩，文字始终保持高对比纯白 */
-.sync-progress-pill.is-dirty .sync-progress-fill {
-    background: linear-gradient(90deg, #d97706, #f59e0b);
-}
-.sync-progress-pill.is-syncing .sync-progress-fill {
-    background: linear-gradient(90deg, #0284c7, #06b6d4);
-}
-.sync-progress-pill.is-offline .sync-progress-fill {
-    background: linear-gradient(90deg, #ea580c, #f97316);
-}
-.sync-progress-pill.is-synced .sync-progress-fill {
-    background: linear-gradient(90deg, #15803d, #16a34a);
-}
-
-/* ================= v2.5.2 动态荧光笔 <mark> 双滑杆范围控制器与画笔上膛样式 ================= */
-/* 顶部工具栏荧光笔“已选颜色上膛态”呼吸指示 */
-#tool-mark.brush-armed > button {
-    background-color: rgba(255, 193, 7, 0.18) !important;
-    box-shadow: 0 0 0 2px var(--active-brush-color, #ffc107) !important;
-    border-radius: 6px !important;
-}
-
-/* 画布内已有的 <mark> 荧光块：点击时浮现柔和虚线外框提示可滑动调节范围 */
-.unidoc-canvas mark {
-    cursor: pointer;
-    transition: box-shadow 0.15s ease, background-color 0.15s ease;
-}
-.unidoc-canvas mark.active-editing-mark {
-    box-shadow: 0 0 0 2px #0d6efd, 0 3px 10px rgba(13, 110, 253, 0.25);
-    position: relative;
-}
-
-/* 🌟 悬浮动态荧光范围双滑杆控制舱 (Mark Range Slider Pod) */
-.unidoc-mark-slider-pod {
-    position: absolute;
-    z-index: 1035;
-    width: 300px;
-    max-width: 92vw;
-    background-color: var(--bs-body-bg);
-    border: 1.5px solid var(--bs-primary);
-    border-radius: 14px;
-    padding: 10px 14px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-    user-select: none;
-    -webkit-user-select: none;
-    touch-action: none;
-}
-
-/* 双滑块轨道容器 */
-.mark-dual-track-wrap {
-    position: relative;
-    height: 32px;
-    display: flex;
-    align-items: center;
-    margin: 4px 0;
-}
-
-.mark-track-bg {
-    position: absolute;
-    left: 0;
-    right: 0;
-    height: 8px;
-    background-color: var(--bs-secondary-bg);
-    border-radius: 4px;
-    overflow: hidden;
-}
-
-.mark-track-fill {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    background-color: var(--active-mark-fill, #ffe58f);
-    border: 1px solid rgba(0, 0, 0, 0.2);
-    border-radius: 4px;
-}
-
-/* 叠加的双原生 Range 输入滑杆 (左起点滑块 & 右终点滑块) */
-.mark-range-input {
-    position: absolute;
-    left: 0;
-    width: 100%;
-    height: 8px;
-    margin: 0;
-    background: none;
-    pointer-events: none; /* 轨道穿透，仅滑块圆钮响应拖拽 */
-    -webkit-appearance: none;
-    appearance: none;
-    outline: none;
-}
-
-.mark-range-input::-webkit-slider-thumb {
-    pointer-events: auto;
-    -webkit-appearance: none;
-    appearance: none;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: #ffffff;
-    border: 3px solid #0d6efd;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-    cursor: grab;
-    transition: transform 0.1s ease, background-color 0.1s ease;
-}
-.mark-range-input::-webkit-slider-thumb:active {
-    cursor: grabbing;
-    transform: scale(1.22);
-    background: #0d6efd;
-}
-.mark-range-input.mark-range-end::-webkit-slider-thumb {
-    border-color: #198754; /* 绿色右滑块代表终点，蓝色左滑块代表起点 */
-}
-.mark-range-input.mark-range-end::-webkit-slider-thumb:active {
-    background: #198754;
-}
-
-/* ================= v2.6.0 全圆形荧光笔选择器、右下角圆形快捷按钮组与视频块样式 ================= */
-/* 1. 荧光笔全圆形预览与圆形自定义颜色拾取器 */
-.mark-circle-preview {
-    width: 20px;
-    height: 20px;
-    border-radius: 50% !important;
-    border: 2px solid rgba(0, 0, 0, 0.2);
-    display: inline-block;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-    transition: background-color 0.15s ease, transform 0.15s ease;
-}
-
-.mark-swatch-btn.active-swatch {
-    border-color: #0d6efd !important;
-    box-shadow: 0 0 0 2px rgba(13, 110, 253, 0.35);
-    transform: scale(1.12);
-}
-
-/* 将原生正方形 <input type="color"> 彻底重塑为 100% 正圆形彩色按钮 */
-.mark-circle-color-input-wrap {
-    position: relative;
-    width: 26px;
-    height: 26px;
-    border-radius: 50% !important;
-    border: 2px solid rgba(0, 0, 0, 0.22);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.15);
-    cursor: pointer;
-    transition: transform 0.12s ease, box-shadow 0.12s ease;
-}
-.mark-circle-color-input-wrap:hover {
-    transform: scale(1.15);
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.25);
-}
-
-.mark-native-color-input {
-    position: absolute;
-    top: -6px;
-    left: -6px;
-    width: 40px;
-    height: 40px;
-    opacity: 0; /* 隐藏原生死板方框，由外层正圆实时显示所选颜色 */
-    cursor: pointer;
-    border: none;
-    padding: 0;
-}
-
-/* 2. 🌟 文档右下方预设圆形快捷按钮组 (➕ 文字 / 🖼️ 图片 / 🎬 视频) */
-.unidoc-fab-group {
-    position: absolute;
-    right: 20px;
-    bottom: 24px;
-    z-index: 1022;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-}
-
-@media (max-width: 767.98px) {
-    .unidoc-fab-group {
-        right: 14px;
-        bottom: 18px;
-        gap: 8px;
-    }
-}
-
-.unidoc-fab-btn {
-    width: 42px;
-    height: 42px;
-    border-radius: 50% !important;
-    border: 1px solid var(--bs-border-color);
-    background-color: var(--bs-body-bg);
-    color: var(--bs-body-color);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 16px;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
-    cursor: pointer;
-    transition: transform 0.15s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.15s ease, background-color 0.15s ease;
-}
-
-.unidoc-fab-btn:hover {
-    transform: translateY(-2px) scale(1.08);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
-}
-.unidoc-fab-btn:active {
-    transform: scale(0.95);
-}
-
-.unidoc-fab-btn.fab-primary {
-    width: 46px;
-    height: 46px;
-    background: linear-gradient(135deg, #0d6efd, #0a58ca);
-    color: #ffffff !important;
-    border: none;
-    font-size: 18px;
-}
-.unidoc-fab-btn.fab-image {
-    color: #0d6efd;
-}
-.unidoc-fab-btn.fab-video {
-    color: #dc3545;
-}
-
-/* 3. 视频 Block (<figure data-media-type="video">) 响应式容器样式 */
-figure.unidoc-block[data-media-type="video"] video,
-figure.unidoc-block[data-media-type="video"] iframe {
-    max-width: 100%;
-    border-radius: 8px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
-    background-color: #000;
-}
-
-/* ================= v2.6.1 屏幕底部正中 [➕] 展开式圆形快捷按钮组 ================= */
-.unidoc-fab-center-dock {
-    position: absolute;
-    left: 50%;
-    bottom: 20px;
-    transform: translateX(-50%);
-    z-index: 1022;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-    pointer-events: none; /* 外层容器透明穿透，不挡底部文字点击 */
-}
-
-/* 展开的 3 个圆形子按钮容器 (横向并排悬浮在 [➕] 正上方) */
-.unidoc-fab-sub-menu {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 6px 12px;
-    background-color: var(--bs-body-bg);
-    border: 1px solid var(--bs-border-color);
-    border-radius: 50rem;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-    opacity: 0;
-    visibility: hidden;
-    transform: translateY(16px) scale(0.85);
-    transition: all 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
-    pointer-events: none;
-}
-
-.unidoc-fab-center-dock.is-open .unidoc-fab-sub-menu {
-    opacity: 1;
-    visibility: visible;
-    transform: translateY(0) scale(1);
-    pointer-events: auto;
-}
-
-/* 主 [➕] 按钮与 3 枚圆形子按钮通用正圆样式 */
-.unidoc-fab-center-dock .unidoc-fab-btn {
-    pointer-events: auto;
-    width: 42px;
-    height: 42px;
-    border-radius: 50% !important;
-    border: 1px solid var(--bs-border-color);
-    background-color: var(--bs-tertiary-bg);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 16px;
-    cursor: pointer;
-    transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), background-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.unidoc-fab-center-dock .fab-main-plus {
-    width: 46px;
-    height: 46px;
-    background: linear-gradient(135deg, #0d6efd, #0a58ca);
-    color: #ffffff !important;
-    border: none;
-    font-size: 19px;
-    box-shadow: 0 5px 16px rgba(13, 110, 253, 0.38);
-}
-
-/* 点击展开时，主 [➕] 按钮旋转 45 度变为 [✖] 关闭态 */
-.unidoc-fab-center-dock.is-open .fab-main-plus {
-    transform: rotate(45deg);
-    background: #495057;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-}
-
-.unidoc-fab-center-dock .fab-sub-text { color: #198754; }
-.unidoc-fab-center-dock .fab-sub-image { color: #0d6efd; }
-.unidoc-fab-center-dock .fab-sub-video { color: #dc3545; }
-
-.unidoc-fab-center-dock .unidoc-fab-btn:hover {
-    transform: scale(1.12);
-}
-.unidoc-fab-center-dock.is-open .fab-main-plus:hover {
-    transform: rotate(45deg) scale(1.08);
-}
-
-/* ================= v2.8.0 智能 Web 链接淡蓝底色填充、伴随胶囊与代码块增强样式 ================= */
-/* 1. Web 链接视觉增强：淡蓝半透明圆角底色 + 精致虚线下划线 (暗黑模式自动适配) */
-.unidoc-canvas a,
-.unidoc-reader-article a {
-    color: #0d6efd;
-    background-color: rgba(13, 110, 253, 0.08);
-    padding: 1px 6px;
-    border-radius: 5px;
-    text-decoration: none;
-    border-bottom: 1px dashed rgba(13, 110, 253, 0.45);
-    word-break: break-all;
-    transition: background-color 0.15s ease, color 0.15s ease;
-}
-.unidoc-canvas a:hover,
-.unidoc-reader-article a:hover {
-    background-color: rgba(13, 110, 253, 0.18);
-    border-bottom-style: solid;
-}
-[data-bs-theme="dark"] .unidoc-canvas a {
-    color: #6ea8fe;
-    background-color: rgba(110, 168, 254, 0.14);
-    border-bottom-color: rgba(110, 168, 254, 0.45);
-}
-
-/* 2. 链接伴随操作胶囊 ([点击访问] [复制链接] [修改]) */
-.unidoc-link-pill {
-    position: absolute;
-    z-index: 1036;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 8px;
-    background-color: var(--bs-body-bg);
-    border: 1px solid var(--bs-border-color);
-    border-radius: 50rem;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
-}
-
-/* 3. 代码块着色阅读层与顶部栏微调 */
-.code-enhancer-ui.code-color-view {
-    white-space: pre-wrap !important;
-    word-break: break-word;
-    font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
-    font-size: 0.9em;
-    line-height: 1.65;
-    cursor: pointer;
-}
-.code-enhancer-ui.code-sandbox-preview svg {
-    max-width: 100%;
-    height: auto;
-}
-
-/* ================= v2.8.1 独立微型代码编辑窗口范围锁定样式 ================= */
-pre.unidoc-block {
-    max-height: 460px;
-    overflow-y: auto !important;
-    border-left: 4px solid #198754 !important; /* 翡翠绿左侧边线标识独立代码编辑窗口 */
-    box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.06);
-}
-pre.unidoc-block > code {
-    min-height: 54px;
-    outline: none !important;
-}
-
-/* ================= v2.8.1 修复补丁：切断 <pre> 的 pre-wrap，且保护 FontAwesome <i> 图标字体 ================= */
-.code-enhancer-ui.code-block-header,
-.code-enhancer-ui.code-block-header *:not(i),
-.code-enhancer-ui.code-sandbox-preview {
-    white-space: normal !important;
-    font-family: var(--editor-font-family) !important;
-    line-height: 1.4 !important;
-}
-.code-enhancer-ui.code-block-header i {
-    white-space: normal !important;
-}
-.code-enhancer-ui.code-block-header .dropdown-menu {
-    min-width: 135px !important;
-    padding: 4px !important;
-}
-.code-enhancer-ui.code-block-header .dropdown-item {
-    padding: 5px 10px !important;
-}
-
-/* ================= v2.8.2 跨文章内联 Hook 链接与金色闪烁定位特效 ================= */
-/* 专属紫罗兰色内部 Hook 链接 (与蓝色外部 Web 链接一眼区分) */
-.unidoc-canvas a.unidoc-hook-link,
-.unidoc-reader-article a.unidoc-hook-link {
-    color: #6f42c1 !important;
-    background-color: rgba(111, 66, 193, 0.1) !important;
-    border-bottom: 1px solid rgba(111, 66, 193, 0.45) !important;
-    font-weight: 500;
-}
-.unidoc-canvas a.unidoc-hook-link:hover,
-.unidoc-reader-article a.unidoc-hook-link:hover {
-    background-color: rgba(111, 66, 193, 0.2) !important;
-}
-[data-bs-theme="dark"] .unidoc-canvas a.unidoc-hook-link {
-    color: #c29ffa !important;
-    background-color: rgba(194, 159, 250, 0.16) !important;
-}
-
-/* 跨文章瞬移到达目标 Block 时的金色呼吸闪烁高亮动画 */
-@keyframes unidocHookFlash {
-    0%   { box-shadow: 0 0 0 0 rgba(255, 193, 7, 0.75); background-color: rgba(255, 193, 7, 0.28); }
-    50%  { box-shadow: 0 0 0 8px rgba(255, 193, 7, 0); background-color: rgba(255, 193, 7, 0.12); }
-    100% { box-shadow: 0 0 0 0 rgba(255, 193, 7, 0); background-color: transparent; }
-}
-.unidoc-block.hook-target-flash {
-    animation: unidocHookFlash 1.1s ease-out 2;
-    border-color: #ffc107 !important;
-}
-
-/* ================= v2.8.3 单行横向滑动工具栏 (< > 箭头) 与 Hook 瞬移返回胶囊样式 ================= */
-.no-scrollbar {
-    scrollbar-width: none; /* Firefox 隐藏滚动条 */
-    -ms-overflow-style: none;
-    scroll-behavior: smooth;
-    -webkit-overflow-scrolling: touch;
-}
-.no-scrollbar::-webkit-scrollbar {
-    display: none; /* Chrome / Safari / Android 隐藏丑陋横向滚动条 */
-}
-
-/* 防止工具栏单行模式下的按钮被挤压变形 */
-#editor-toolbar-content > * {
-    flex-shrink: 0 !important;
-}
-
-/* 左右滑动提示箭头 < > */
-.toolbar-scroll-arrow {
-    width: 24px;
-    height: 26px;
-    flex-shrink: 0;
-    border: none;
-    border-radius: 6px;
-    background-color: var(--bs-secondary-bg);
-    color: var(--bs-primary);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 11px;
-    cursor: pointer;
-    z-index: 5;
-    transition: background-color 0.15s ease, transform 0.1s ease;
-}
-.toolbar-scroll-arrow:hover {
-    background-color: var(--bs-primary);
-    color: #ffffff;
-}
-.toolbar-scroll-arrow:active {
-    transform: scale(0.92);
-}
-
-/* 🌟 内联 Hook 双向往返：悬浮返回上一处胶囊 (固定在编辑器左下角，不挡中间 [➕] 与右侧 ⠿) */
-.unidoc-hook-back-pill {
-    position: absolute;
-    left: 16px;
-    bottom: 24px;
-    z-index: 1024;
-    border: 1px solid rgba(111, 66, 193, 0.4);
-    background-color: rgba(111, 66, 193, 0.92);
-    color: #ffffff;
-    font-size: 12.5px;
-    font-weight: 600;
-    padding: 6px 14px;
-    border-radius: 50rem;
-    box-shadow: 0 4px 14px rgba(111, 66, 193, 0.35);
-    display: inline-flex;
-    align-items: center;
-    max-width: 190px;
-    cursor: pointer;
-    transition: transform 0.15s ease, background-color 0.15s ease;
-}
-.unidoc-hook-back-pill span {
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+    font-size: 15.5px; line-height: 1.4;
+    color: var(--text); user-select: none;
 }
-.unidoc-hook-back-pill:hover {
-    background-color: #59339d;
-    transform: translateY(-2px);
+.file-item .icon-indicator,
+.file-item > i:first-child {
+    margin-right: 10px;
 }
-
-/* ================= v2.8.4 左侧文章列表底部 2px 访问次数热度进度条 ================= */
-#file-tree .file-row {
-    position: relative;
-    overflow: hidden; /* 确保底部 2px 进度条完美贴合圆角边框 */
+.file-row .file-actions {
+    flex-shrink: 0;
+    margin-left: 6px;
 }
-
+@media (max-width: 767.98px) {
+    .file-item { font-size: 14.5px; }
+}
+.file-row .file-actions { display: flex; align-items: center; gap: 6px; opacity: 0; transition: opacity 0.15s; }
+.file-row:hover .file-actions, .file-row.active .file-actions { opacity: 1; }
+@media (max-width: 767.98px) { .file-row .file-actions { opacity: 0.85; } }
+.file-row .action-btn { cursor: pointer; color: var(--text-muted); padding: 2px; }
+.star-pinned { color: #ffc107 !important; opacity: 1 !important; }
 .file-visit-bar {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    height: 2px;
-    border-radius: 0 2px 2px 0;
+    position: absolute; left: 0; bottom: 0; height: 2px;
     background: linear-gradient(90deg, #0dcaf0, #0d6efd);
-    opacity: 0.78;
-    pointer-events: none;
-    transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity: 0.8; pointer-events: none; transition: width 0.35s ease;
+}
+#file-tree .file-row.active .file-visit-bar { background: linear-gradient(90deg, #ffe58f, #ffc107); }
+
+/* ================= A部分：主编辑区与单行滑动工具栏 ================= */
+.main-content {
+    flex: 1 1 auto; min-width: 0; min-height: 0;
+    display: flex; flex-direction: column; overflow: hidden; position: relative;
 }
 
-/* 当该文章处于蓝色选中高亮态 (.file-row.active) 时，底部 2px 进度条自动反色为璀璨亮白/金黄，清晰可见！ */
-#file-tree .file-row.active .file-visit-bar {
-    background: linear-gradient(90deg, #ffe58f, #ffc107);
-    opacity: 0.95;
+.u-toolbar {
+    display: flex; align-items: center; gap: 4px;
+    padding: 4px 6px; background: var(--bg-sub);
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+.u-toolbar-scroll {
+    display: flex; align-items: center; flex: 1; min-width: 0;
+    gap: 3px; overflow-x: auto; padding: 0 2px;
+    scrollbar-width: none; -ms-overflow-style: none;
+    scroll-behavior: smooth; -webkit-overflow-scrolling: touch;
+}
+.u-toolbar-scroll::-webkit-scrollbar { display: none; }
+.u-toolbar-scroll > * { flex-shrink: 0; }
+
+.toolbar-scroll-arrow {
+    width: 24px; height: 26px; flex-shrink: 0; border: none; border-radius: 6px;
+    background: var(--bg-hover); color: var(--primary);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; cursor: pointer;
+}
+.toolbar-scroll-arrow:hover { background: var(--primary); color: #fff; }
+
+.editor-split-body {
+    flex: 1 1 auto; min-height: 0; min-width: 0;
+    display: flex; overflow: hidden; position: relative;
 }
 
-/* ================= v2.8.5 空白页原创像素小机器人游戏舱 ================= */
-.unibot-runner-wrap {
-    max-width: 460px;
-    margin-top: 24px;
-    padding: 12px;
-    opacity: 0.88;
-    user-select: none;
+.unidoc-scroll-container {
+    flex: 1; min-height: 0; width: 100%;
+    overflow-y: auto; background: var(--editor-custom-bg, var(--bg));
 }
 
-/* ================= v2.8.6 圣诞季像素雪花飘落与点击方格爆裂特效 ================= */
-.unidoc-pixel-snow-layer {
-    position: absolute;
-    inset: 0;
-    z-index: 1015;
+/* A区纯净整纸画布 (无文字块边框) */
+.unidoc-canvas {
+    max-width: 820px; min-height: 100%; margin: 0 auto;
+    padding: 32px 28px 140px 28px;
+    font-family: var(--editor-font-family);
+    font-size: var(--editor-font-size);
+    line-height: var(--editor-line-height, 1.7);
+    color: var(--editor-custom-text, var(--text));
+}
+@media (max-width: 767.98px) { .unidoc-canvas { padding: 18px 16px 120px 16px; } }
+.unidoc-canvas p { margin: 0 0 0.85em 0; }
+.unidoc-canvas p:only-child:empty::before {
+    content: "开始输入文字..."; color: var(--text-muted); opacity: 0.45; pointer-events: none;
+}
+.unidoc-canvas h1, .unidoc-canvas h2, .unidoc-canvas h3, .unidoc-canvas h4, .unidoc-canvas h5 {
+    margin: 1.1em 0 0.55em; font-weight: 700;
+}
+.unidoc-canvas blockquote {
+    border-left: 3px solid var(--primary); background: rgba(13, 110, 253, 0.05);
+    padding: 8px 14px; margin: 0.8em 0; color: var(--text-muted);
+}
+.unidoc-canvas details {
+    background: var(--bg-sub); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 14px; margin: 0.8em 0;
+}
+.unidoc-canvas details > summary { font-weight: 600; cursor: pointer; }
+.unidoc-canvas figure {
+    text-align: center; padding: 10px; margin: 1em 0;
+    background: var(--bg-sub); border-radius: 8px;
+}
+.unidoc-canvas figure img { max-width: 100%; height: auto; border-radius: 6px; }
+.unidoc-canvas figure figcaption { margin-top: 6px; font-size: 0.88em; color: var(--text-muted); outline: none; }
+.unidoc-canvas mark, .unidoc-reader-article mark {
+    background: #ffe58f; color: #121212; padding: 0.08em 0.3em; border-radius: 4px;
+}
+.unidoc-canvas a, .unidoc-reader-article a { color: var(--primary); text-decoration: underline; word-break: break-all; }
+.unidoc-canvas pre, .unidoc-reader-article pre {
+    overflow-x: auto; white-space: pre-wrap; word-break: break-word;
+    background: var(--bg-sub); border: 1px solid var(--border); border-left: 3px solid var(--success);
+    border-radius: 8px; padding: 12px 14px; margin: 0.9em 0;
+}
+.unidoc-canvas pre > code, .unidoc-reader-article pre > code {
+    display: block; width: 100%; white-space: pre-wrap; background: transparent; padding: 0;
+    font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace; font-size: 0.9em; line-height: 1.6;
+}
+.unidoc-canvas code {
+    background: rgba(128,128,128,0.14); border-radius: 4px; padding: 0.12em 0.35em;
+    font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace; font-size: 88%;
+}
+.unidoc-canvas[data-syntax-theme="warm"] { background: #fdf6e3; color: #5c4b37; }
+[data-theme="dark"] .unidoc-canvas[data-syntax-theme="warm"] { background: #2b261f; color: #d8c8b8; }
+.unidoc-canvas[data-syntax-theme="hacker"] { background: #0a0e0a; color: #00ff41; }
+
+/* ================= 原生 Top-Layer 浮层面板 (Popover) ================= */
+.u-popover {
+    position: fixed; z-index: 9995;
+    min-width: 210px; max-width: 92vw; overflow-y: auto;
+    background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: var(--shadow-lg); padding: 10px;
+}
+.u-menu-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    width: 100%; padding: 7px 10px; border: none; border-radius: 6px;
+    background: transparent; color: var(--text); text-decoration: none;
+    font-size: 13px; cursor: pointer; text-align: left;
+}
+.u-menu-item:hover { background: var(--bg-hover); }
+.u-menu-title { font-size: 11.5px; font-weight: 700; color: var(--primary); padding: 4px 10px; }
+
+/* 文字背景色圆点、Emoji/符号面板 */
+.mark-swatch-btn {
+    width: 28px; height: 28px; border-radius: 50%;
+    border: 2px solid rgba(0,0,0,0.16); cursor: pointer;
+    transition: transform 0.12s, box-shadow 0.12s;
+}
+.mark-swatch-btn:hover { transform: scale(1.15); }
+.mark-swatch-btn.active-swatch { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(13,110,253,0.3); }
+.mark-circle-preview {
+    width: 18px; height: 18px; border-radius: 50%;
+    border: 2px solid rgba(0,0,0,0.2); display: inline-block;
+}
+.mark-circle-color-input-wrap {
+    position: relative; width: 26px; height: 26px; border-radius: 50%;
+    border: 2px solid rgba(0,0,0,0.22); overflow: hidden;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.mark-native-color-input {
+    position: absolute; top: -6px; left: -6px; width: 40px; height: 40px; opacity: 0; cursor: pointer;
+}
+.char-picker-grid {
+    width: 268px; display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start;
+}
+.char-btn {
+    cursor: pointer; width: 32px; height: 32px; display: flex; justify-content: center; align-items: center;
+    border-radius: 5px; font-size: 18px; user-select: none; color: var(--text);
+}
+.char-btn:hover { background: var(--bg-hover); transform: scale(1.1); }
+.char-btn.symbol-btn { font-size: 14px; font-family: monospace; font-weight: 600; }
+
+/* ================= 原生 HTML5 <dialog> 弹窗 ================= */
+.u-dialog {
+    padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg);
+    background: var(--bg); color: var(--text);
+    box-shadow: var(--shadow-lg);
+    width: min(460px, 92vw); max-height: 88vh;
     overflow: hidden;
-    pointer-events: none; /* 整层画布点击穿透，完全不影响你点击第一个 Block 进入写作！ */
+}
+.u-dialog[open] { display: flex; flex-direction: column; }
+.u-dialog::backdrop { background: rgba(0, 0, 0, 0.52); backdrop-filter: blur(2px); }
+.u-dialog-header {
+    padding: 10px 14px; background: var(--bg-sub); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 14px;
+}
+.u-dialog-body { padding: 14px; overflow-y: auto; flex: 1; }
+.u-dialog-footer {
+    padding: 10px 14px; border-top: 1px solid var(--border); background: var(--bg-sub);
+    display: flex; align-items: center; justify-content: flex-end; gap: 8px;
 }
 
-.pixel-snowflake {
-    position: absolute;
-    top: -28px;
-    color: #74c0fc;
-    text-shadow: 2px 2px 0 rgba(13, 110, 253, 0.22);
-    font-family: monospace;
-    line-height: 1;
-    cursor: pointer;
-    pointer-events: auto; /* 仅雪花本体可点击爆裂 */
-    user-select: none;
-    -webkit-user-select: none;
-    animation: pixelSnowFall linear forwards;
-    will-change: transform, opacity;
+/* 85% 沉浸式阅读器 <dialog> */
+.u-dialog-reader { width: 85vw; height: 85vh; max-height: 88vh; }
+@media (max-width: 767.98px) { .u-dialog-reader { width: 95vw; height: 90vh; } }
+.unidoc-reader-article {
+    max-width: 780px; margin: 0 auto; padding: 16px 8px 40px;
+    font-family: var(--editor-font-family);
+    font-size: var(--editor-font-size);
+    line-height: var(--editor-line-height, 1.7);
 }
-[data-bs-theme="dark"] .pixel-snowflake {
-    color: #e7f5ff;
-    text-shadow: 0 0 6px rgba(116, 192, 252, 0.65);
+.reader-bg-btn {
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 2px solid rgba(128,128,128,0.45); cursor: pointer; padding: 0;
 }
+.reader-bg-btn.active { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(13,110,253,0.35); }
+.bg-opt-white { background: #fff; }
+.bg-opt-warm  { background: #faf3dd; }
+.bg-opt-dark  { background: #141414; }
+#reader-modal-box[data-reader-bg="white"] { background: #fff; color: #212529; }
+#reader-modal-box[data-reader-bg="warm"] { background: #faf3dd; color: #3b2f2f; }
+#reader-modal-box[data-reader-bg="dark"] { background: #121212; color: #f1f3f5; }
+#reader-modal-box[data-reader-bg="dark"] .u-dialog-header { background: #1c1c1c; border-color: #2c2c2c; color: #f1f3f5; }
 
-@keyframes pixelSnowFall {
-    0%   { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 0; }
-    10%  { opacity: 0.92; }
-    85%  { opacity: 0.85; }
-    100% { transform: translate3d(24px, calc(100vh - 60px), 0) rotate(180deg); opacity: 0; }
+/* ================= B部分：独立编辑容器 (PC右侧分屏 / 手机全屏面板) ================= */
+.unidoc-workbench-drawer {
+    display: flex; flex-direction: column;
+    background: var(--bg); border-left: 1px solid var(--border);
+    height: 100%; width: 450px; max-width: 78vw; flex-shrink: 0;
+    position: relative; z-index: 40;
+    box-shadow: -4px 0 18px rgba(0,0,0,0.08);
 }
+.wb-resizer {
+    position: absolute; top: 0; left: 0; bottom: 0; width: 8px;
+    cursor: col-resize; z-index: 99; background: transparent;
+    transition: background-color 0.15s ease;
+}
+.wb-resizer:hover,
+.wb-resizer.is-resizing {
+    background: var(--primary);
+    opacity: 0.65;
+}
+@media (max-width: 767.98px) {
+    .unidoc-workbench-drawer {
+        position: fixed !important; inset: 0 !important;
+        width: 100vw !important; max-width: 100vw !important;
+        height: 100% !important; border-left: none !important;
+        z-index: 120 !important; box-shadow: none !important;
+    }
+}
+.wb-header {
+    padding: 8px 12px; background: var(--bg-sub); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.wb-toolbar {
+    padding: 6px 8px; background: var(--bg-sub); border-bottom: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+}
+.wb-list {
+    flex: 1; overflow-y: auto; padding: 12px;
+    display: flex; flex-direction: column; gap: 10px;
+}
+.wb-block-card {
+    background: var(--bg); border: 1.5px solid var(--border);
+    border-radius: 10px; padding: 8px 12px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.wb-block-card:hover { border-color: rgba(13,110,253,0.45); }
+.wb-block-card.wb-active { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(13,110,253,0.14); }
+.wb-block-card.wb-checked { background: rgba(220,53,69,0.06); border-color: rgba(220,53,69,0.55); }
+.wb-card-meta {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 6px; font-size: 11px; color: var(--text-muted); user-select: none;
+}
+.wb-card-editor {
+    outline: none; min-height: 24px; line-height: 1.65; font-size: 14.5px; word-break: break-word;
+}
+.wb-card-editor:empty::before { content: "在此输入或粘贴块内容..."; color: var(--text-muted); opacity: 0.45; }
+.wb-card-editor mark { padding: 0.06em 0.25em; border-radius: 3px; color: #121212; }
 
-/* 点击雪花爆裂出的方格像素小碎屑 */
-.pixel-snow-spark {
-    position: absolute;
-    width:8px;
-    height: 8px;
-    border-radius: 0 !important; /* 纯正复古方格像素感！ */
-    box-shadow: 0 0 4px rgba(116, 192, 252, 0.7);
-    pointer-events: none;
-    animation: pixelSparkBurst 0.48s steps(6, end) forwards;
+/* ================= 全局 Toast 与 Loader ================= */
+.toast-container {
+    position: fixed; right: 14px; bottom: 14px; z-index: 9999;
+    display: flex; flex-direction: column; gap: 8px; pointer-events: none;
 }
+.u-toast {
+    pointer-events: auto; min-width: 210px; max-width: 340px;
+    padding: 10px 14px; border-radius: 10px; color: #fff; font-size: 13px; font-weight: 500;
+    box-shadow: var(--shadow-lg); display: flex; align-items: center; gap: 8px;
+    animation: uToastIn 0.2s ease;
+}
+.u-toast.info { background: #1f2937; }
+.u-toast.success { background: #15803d; }
+.u-toast.warning { background: #b45309; }
+.u-toast.error { background: #b91c1c; }
+@keyframes uToastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 
-@keyframes pixelSparkBurst {
-    0%   { transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(1.2); opacity: 1; }
-    100% { transform: translate(-50%, -50%) translate3d(var(--dx), var(--dy), 0) scale(0.3); opacity: 0; }
+#global-loader {
+    position: fixed; inset: 0; z-index: 9998;
+    background: rgba(0, 0, 0, 0.65); color: #fff;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
 }
+.u-spinner {
+    width: 32px; height: 32px; border: 3px solid rgba(255,255,255,0.28);
+    border-top-color: #fff; border-radius: 50%; animation: uSpin 0.7s linear infinite;
+}
+@keyframes uSpin { to { transform: rotate(360deg); } }
 
-/* ================= v2.9.0 多选 Block 模式与批量删除悬浮条样式 ================= */
-.unidoc-canvas.multi-select-mode .unidoc-block {
-    cursor: pointer !important;
-    user-select: none !important;
-    -webkit-user-select: none !important;
-    padding-left: 36px !important;
-    border: 1.5px dashed rgba(13, 110, 253, 0.35) !important;
+/* ================= 现代极简纤细滚动条 (自动适配浅色 / 暗黑主题) ================= */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(128, 128, 128, 0.35) transparent;
 }
-
-/* 每个块左侧自动浮现圆形勾选框 */
-.unidoc-canvas.multi-select-mode .unidoc-block::before {
-    content: "" !important;
-    position: absolute;
-    left: 10px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    border: 2px solid var(--bs-secondary-color);
-    background-color: var(--bs-body-bg);
-    opacity: 1 !important;
-    pointer-events: none;
-    transition: all 0.15s ease;
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
 }
-
-/* 被选中的 Block 高亮蓝色微光 + 实心蓝圆白勾 */
-.unidoc-canvas.multi-select-mode .unidoc-block.batch-selected {
-    background-color: rgba(13, 110, 253, 0.12) !important;
-    border: 1.5px solid #0d6efd !important;
+::-webkit-scrollbar-track {
+    background: transparent;
 }
-.unidoc-canvas.multi-select-mode .unidoc-block.batch-selected::before {
-    content: "✓" !important;
-    background-color: #0d6efd;
-    border-color: #0d6efd;
-    color: #ffffff;
-    font-size: 11px;
-    font-weight: bold;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    line-height: 1;
+::-webkit-scrollbar-thumb {
+    background-color: rgba(128, 128, 128, 0.32);
+    border-radius: 999px;
+    transition: background-color 0.2s ease;
 }
-
-/* 底部批量操作悬浮条 */
-.unidoc-batch-bar {
-    position: absolute;
-    left: 50%;
-    bottom: 22px;
-    transform: translateX(-50%);
-    z-index: 1030;
-    background-color: #212529;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    border-radius: 50rem;
-    padding: 6px 12px;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.32);
-    white-space: nowrap;
+::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(128, 128, 128, 0.58);
 }

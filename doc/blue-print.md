@@ -1,30 +1,38 @@
 ---
-title: UniDoc Editor 系统架构蓝图 (V2.9.0 RoD 插件化与多块批处理架构)
+title: UniDoc Editor 系统架构蓝图 (V4.0.0 纯原生零依赖双轨架构)
 project: UniDoc Editor (Mainline LTS)
-current_snapshot: v2.9.0-multi-block-ops
-architecture: Serverless Frontend-Only PWA (App Code Repo + Dedicated Notes Data Repo + RoD Micro-Plugins)
-core_engine: 3-Tier Native Block Engine (Layer A Text & Paste Sanitizer -> Layer B Native Tags -> Layer C JS & Batch Controller)
+current_snapshot: v4.0.0-zero-deps
+architecture: Zero-UI-Framework Pure Native PWA (App Code Repo + Dedicated Notes Data Repo + RoD Micro-Plugins)
+ui_foundation: Pure Native CSS Variables + uiKit.js (HTML5 <dialog> + Top-Layer Popover + Native Mobile Drawer)
+dual_track_editor: Part A (Unified Paper Pure-Text Editor) + Part B (Independent Split/Fullscreen Block Workbench)
 state_management: Middleware Bus (connector.js)
 sync_engine: Google Keep Style (IndexedDB Local-First + 20s/60s Throttled Heartbeat + 0-100% Fluid Progress Sync Pill)
-telemetry_engine: Passive Browser Runtime Diagnostics (PerformanceObserver + Error Breadcrumbs + LLM-Ready JSON)
-media_engine: HTML5 Canvas Auto-Compression (<=2MB Freemium Cap) + External Image/Video Blocks
+media_engine: HTML5 Canvas Auto-Compression (<=2MB Freemium Cap) + External Image Support
 ---
 
-# 🧩 一、 系统全局架构与 RoD 插件化模型 (Single Source of Truth)
+# 🧩 一、 系统全局架构与纯原生 RoD 模型 (Single Source of Truth)
 
-## 1. 核心三层解耦内核 (`editor.js`) + 双仓库分离
+## 1. 零第三方 UI 框架底座 (`uiKit.js` + `style.css`) + 双仓库分离
 - **双仓库物理分离**：应用代码仓 (`unidoc-editor`, Public Pages) 与私人数据仓 (`unidoc-notes`, Private Vault) 彻底解耦。
-- **Layer A [基础净水层]**：`_sanitizePlainText()`、`_cleanBlockInnerHtml()`、`_isNodeEffectivelyEmpty()` 及 `insertSanitizedHtmlBlocks()`（拦截右键复制的外部网页富文本，剥离脏属性但完整保留原生语义块结构）。
-- **Layer B [表现层]**：坚持扁平化单层原生 Block 树（禁止块嵌套），涵盖 `<p>`, `<h1>~<h5>`, `<details>`, `<figure>` (图片/视频), `<blockquote>`, `<ul>/<ol>`, `<pre><code>` 以及行内 `<strong>`, `<em>`, `<code>`, `<mark>`, `<a>`。
-- **Layer C [控制层]**：
-  - 120FPS 右下角 `⠿` 物理拖拽与天地双锁、大块视口吸顶跟随胶囊、向下合并 0 回弹锁、移动端 Android 系统菜单防遮挡驱散机制；
-  - 顶部单行 `< >` 横向滑动工具栏、底部正中 `[➕]` 展开式快捷舱；
-  - **多块批处理引擎**：支持跨块全选后按 `Backspace`/`Delete` 一键清空，以及顶部 `[☑️ 多选块]` 模式（锁定键盘防误弹 + 底部 `#unidoc-batch-bar` 批量勾选删除）；
-  - 面向 LLM 的单块载荷提取接口 `getActiveBlockPayload()`。
+- **彻底告别 Bootstrap / Popper.js**：
+  - 所有业务弹窗改用原生 HTML5 `<dialog>`（自带 Top-Layer 与 `Esc` 关闭）；
+  - 所有工具栏浮层改用 `UIKit.togglePopover()` 物理挂入 `document.body` 顶层（仅在屏幕宽度变化时收起，彻底免疫横向滚动裁切与手机虚拟键盘弹起闪退）；
+  - 原生 CSS 变量统一驱动 Light / Dark 主题、纤细圆角滚动条、单行溢出省略文件树及独立编辑器背景色（YIQ 亮度自动反色文字）。
 
-## 2. RoD 轻量独立插件生态（单插件 ~150 行，零源码污染原则）
-1. **`syncManager.js` & `settingsManager.js` & `fileTree.js`**：IndexedDB 本地优先 + 20s/60s 节能错峰心跳 + 409 块级时间戳合并 + 左侧新建 0 延迟上榜与底部 `2px` 跨端修改次数热度条 (`docEditCounts`)。
-2. **`linkEnhancer.js`（智能 Web 链接 + 跨文章内联 Hook 双向往返插件）**：自动识别外部 `http(s)://`（淡蓝底色）与内部 `unidoc://文件名#块ID`（紫罗兰色 `⚓` 胶囊）；支持点击唤出伴随胶囊、跨文章金色闪烁瞬移，以及左下角 `#btn-hook-back` 历史栈一键退回原段落。
-3. **`codeEnhancer.js`（全能代码块与沙盒预览插件）**：独立 `<pre>` 微型代码编辑窗口（`Tab` 4 空格缩进、粘贴自动嗅探独立成块），右上角极简 `☰` 汉堡菜单收纳 `highlight.js` 着色、复制及 **HTML / SVG / JSON / Mermaid** 一键沙盒预览。
-4. **`telemetryManager.js`（低能耗 Browser Runtime 遥测诊断插件）**：依托 `PerformanceObserver` 与被动错误钩子零侵入统计延迟与异常面包屑，一键导出 LLM-Ready 脱敏 JSON。
-5. **`pixelRunner.js` & `pixelSnow.js`（空白首页零耗电彩蛋插件）**：原创 `UniBot` 跳 Bug 小游戏与季节限定像素雪花/🎄/🎁/🧀 点击爆裂特效，点击首个 Block 进入编辑态即刻自动休眠。
+## 2. A/B 双轨彻底解耦模型（保护源文档内容 100% 完整）
+- **A 部分：纯净整纸主编辑区 (`editor.js` + `clipboardManager.js` + `toolbarManager.js`)**：
+  - 统一 `<article id="unidoc-canvas" contenteditable="true">` 整纸模式（无文字块边框/卡片隔离），`Enter` / `Backspace` 100% 回归浏览器原生；
+  - 100% 无损纯文本粘贴引擎 (`insertPlainTextSafe`)：仅剥离隐形零宽追踪字符，完整保留全部文字与换行，绝不自动拆块、绝不丢字；
+  - 100% 向下兼容打开与保存 `unidoc-notes` 存量老笔记；
+  - 极简顶部单行滑动工具栏：撤销/重做、字体/字号/行距、独立编辑器背景色、加粗/斜体、全圆形文字背景色高亮、清除格式、插入链接/图片/纯代码块、Emoji/特殊符号/自定义词库、剪贴板读取与粉碎、清除无用图片，以及 `📥 收入容器` & `📦 编辑容器` 联动入口。
+- **B 部分：独立块级重组容器 (`workbenchDrawer.js`)**：
+  - **PC 端**：位于顶部工具栏正下方的右侧分屏抽屉（绝不挤压遮挡顶部工具栏），支持 `8px` 左边界自由拖拽调宽并记忆宽度；
+  - **手机端**：100% 顶层全屏面板，左上角纯 `←` 箭头返回 A 区；
+  - **跨文章收集与本地持久化**：支持从多篇不同文章一键收入片段并标记来源，关闭面板/刷新页面自动保存在本地 `localStorage`（不参与 GitHub 同步，零冲突）；
+  - **纯按钮驱动块编排**：支持 `P / H1~H5 / blockquote / pre` 格式切换、`↑/↓` 移动、**`↑拆 / ↓拆` 双向分拆**、**`↑合 / ↓合` 双向合并**、完整克隆版多色文字背景调色盘、增删块/勾选批量删/清空，以及 **`另存为`**（一键生成正式新文档写入 A 区并同步云端，绝不损坏任何原文档）。
+
+## 3. 保留的 RoD 独立核心插件
+1. **`syncManager.js` & `settingsManager.js` & `fileTree.js`**：IndexedDB 本地优先 + 节能错峰心跳 + 409 合并 + 跨端修改热度条 (`docEditCounts`)。
+2. **`clipboardManager.js`**：纯文本无损粘贴 + HTML5 Canvas ≤2MB 图片压缩上传 + 剪贴板快照与粉碎。
+3. **`exportManager.js`**：自包含本地文档 / HTML / 高清 PDF 导出。
+4. **`charPicker.js` & `garbageCollector.js`**：Emoji/特殊符号盘 + 图床孤儿图片扫描清理。
