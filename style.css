@@ -1,4 +1,4 @@
-/* style.css - UniDoc v4.0 纯原生零依赖设计系统 (Light/Dark + A整纸 + B分屏容器) | @version v4.0.0-dev.1 */
+/* style.css - UniDoc v4.1 纯原生全屏双栏设计系统 (统一隐藏目录 + A纯文本 + B双态容器) | @version v4.1.0-dev.1 */
 :root {
     --bg: #ffffff;
     --bg-sub: #f6f8fa;
@@ -151,50 +151,39 @@ html, body {
 .sync-progress-pill.is-synced .sync-progress-fill { background: linear-gradient(90deg, #15803d, #16a34a); }
 .sync-progress-text { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 5px; }
 
-/* ================= 三栏工作区：左侧目录 + A区主编辑 + B区右侧分屏容器 ================= */
+/* ================= 主工作区 + 统一隐藏式文章列表抽屉 ================= */
 .workspace {
     flex: 1 1 auto; min-height: 0; min-width: 0;
     display: flex; overflow: hidden; position: relative;
 }
 
-/* 左侧目录 */
+/* PC 与手机全统一：默认收纳，点击左上角 ☰ 滑出，100% 屏幕宽留给 A+B */
 .u-sidebar {
-    width: 260px; flex-shrink: 0; height: 100%;
+    position: fixed; top: 0; left: 0; bottom: 0;
+    width: 280px; max-width: 82vw; height: 100%;
     display: flex; flex-direction: column;
     background: var(--bg-sub); border-right: 1px solid var(--border);
-    position: relative; z-index: 30;
+    z-index: 105;
+    transform: translateX(-100%);
+    transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1);
+    box-shadow: var(--shadow-lg);
 }
+.u-sidebar.is-open { transform: translateX(0); }
 .u-sidebar-header {
-    padding: 9px 12px; border-bottom: 1px solid var(--border);
+    padding: 10px 12px; border-bottom: 1px solid var(--border);
     display: flex; align-items: center; justify-content: space-between;
-    font-weight: 700; color: var(--text-muted); font-size: 13px;
+    font-weight: 700; color: var(--text-muted); font-size: 13.5px;
 }
 .u-sidebar-search { padding: 8px; border-bottom: 1px solid var(--border); }
 .file-tree { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 8px; }
 
 #sidebar-backdrop {
     display: none; position: fixed; inset: 0;
-    background: rgba(0, 0, 0, 0.45); z-index: 90;
+    background: rgba(0, 0, 0, 0.42); z-index: 100;
 }
 #sidebar-backdrop.is-open { display: block; }
 
-@media (max-width: 767.98px) {
-    .u-sidebar {
-        position: fixed; top: 0; left: 0; bottom: 0; width: 270px !important;
-        z-index: 100; transform: translateX(-100%);
-        transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1);
-        box-shadow: var(--shadow-lg);
-    }
-    .u-sidebar.is-open { transform: translateX(0); }
-}
-
-#sidebar-resizer {
-    position: absolute; top: 0; right: -3px; width: 6px; height: 100%;
-    cursor: col-resize; z-index: 35; background: transparent;
-}
-#sidebar-resizer:hover, #sidebar-resizer.is-resizing { background: var(--primary); opacity: 0.55; }
-
-/* 左侧文件项与跨端修改热度条 */
+/* 左侧文件项与跨端修改热度条 (单行省略防折行) */
 .file-row {
     position: relative; overflow: hidden;
     display: flex; align-items: center; justify-content: space-between;
@@ -202,33 +191,34 @@ html, body {
     transition: background-color 0.15s, color 0.15s;
 }
 .file-row:hover { background: var(--bg-hover); }
-#file-tree .file-row.active,
-#file-tree .file-row.active .file-item { background: var(--primary) !important; color: #fff !important; }
+#file-tree .file-row.active {
+    background: var(--primary) !important;
+    color: #fff !important;
+    transition: none;
+}
+#file-tree .file-row.active .file-item {
+    background: transparent !important;
+    color: #fff !important;
+}
 #file-tree .file-row.active .icon-indicator,
 #file-tree .file-row.active .action-btn:not(.star-pinned) { color: #fff !important; }
 .file-item {
-    flex: 1; min-width: 0;
-    display: block;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: 15.5px; line-height: 1.4;
+    flex: 1; min-width: 0; display: block;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: 15px; line-height: 1.4;
     color: var(--text); user-select: none;
 }
 .file-item .icon-indicator,
-.file-item > i:first-child {
-    margin-right: 10px;
-}
+.file-item > i:first-child { margin-right: 10px; }
 .file-row .file-actions {
-    flex-shrink: 0;
-    margin-left: 6px;
+    flex-shrink: 0; margin-left: 6px;
+    display: flex; align-items: center; gap: 6px; opacity: 0; transition: opacity 0.15s;
 }
+.file-row:hover .file-actions, .file-row.active .file-actions { opacity: 1; }
 @media (max-width: 767.98px) {
     .file-item { font-size: 14.5px; }
+    .file-row .file-actions { opacity: 0.85; }
 }
-.file-row .file-actions { display: flex; align-items: center; gap: 6px; opacity: 0; transition: opacity 0.15s; }
-.file-row:hover .file-actions, .file-row.active .file-actions { opacity: 1; }
-@media (max-width: 767.98px) { .file-row .file-actions { opacity: 0.85; } }
 .file-row .action-btn { cursor: pointer; color: var(--text-muted); padding: 2px; }
 .star-pinned { color: #ffc107 !important; opacity: 1 !important; }
 .file-visit-bar {
@@ -238,15 +228,14 @@ html, body {
 }
 #file-tree .file-row.active .file-visit-bar { background: linear-gradient(90deg, #ffe58f, #ffc107); }
 
-/* ================= A部分：主编辑区与单行滑动工具栏 ================= */
+/* ================= 顶部全宽工具栏 + 下方 A/B 左右分屏 ================= */
 .main-content {
     flex: 1 1 auto; min-width: 0; min-height: 0;
     display: flex; flex-direction: column; overflow: hidden; position: relative;
 }
-
 .u-toolbar {
     display: flex; align-items: center; gap: 4px;
-    padding: 4px 6px; background: var(--bg-sub);
+    padding: 4px 8px; background: var(--bg-sub);
     border-bottom: 1px solid var(--border); flex-shrink: 0;
 }
 .u-toolbar-scroll {
@@ -257,7 +246,6 @@ html, body {
 }
 .u-toolbar-scroll::-webkit-scrollbar { display: none; }
 .u-toolbar-scroll > * { flex-shrink: 0; }
-
 .toolbar-scroll-arrow {
     width: 24px; height: 26px; flex-shrink: 0; border: none; border-radius: 6px;
     background: var(--bg-hover); color: var(--primary);
@@ -271,24 +259,23 @@ html, body {
     display: flex; overflow: hidden; position: relative;
 }
 
+/* ================= A部分：极致纯净整纸写作画布 ================= */
 .unidoc-scroll-container {
-    flex: 1; min-height: 0; width: 100%;
-    overflow-y: auto; background: var(--editor-custom-bg, var(--bg));
+    flex: 1; min-height: 0; min-width: 0; width: 100%;
+    overflow-y: auto; background: var(--bg);
 }
-
-/* A区纯净整纸画布 (无文字块边框) */
 .unidoc-canvas {
-    max-width: 820px; min-height: 100%; margin: 0 auto;
+    max-width: 860px; min-height: 100%; margin: 0 auto;
     padding: 32px 28px 140px 28px;
     font-family: var(--editor-font-family);
     font-size: var(--editor-font-size);
     line-height: var(--editor-line-height, 1.7);
-    color: var(--editor-custom-text, var(--text));
+    color: var(--text); outline: none; word-break: break-word;
 }
 @media (max-width: 767.98px) { .unidoc-canvas { padding: 18px 16px 120px 16px; } }
 .unidoc-canvas p { margin: 0 0 0.85em 0; }
 .unidoc-canvas p:only-child:empty::before {
-    content: "开始输入文字..."; color: var(--text-muted); opacity: 0.45; pointer-events: none;
+    content: "开始输入纯文本内容..."; color: var(--text-muted); opacity: 0.45; pointer-events: none;
 }
 .unidoc-canvas h1, .unidoc-canvas h2, .unidoc-canvas h3, .unidoc-canvas h4, .unidoc-canvas h5 {
     margin: 1.1em 0 0.55em; font-weight: 700;
@@ -325,11 +312,8 @@ html, body {
     background: rgba(128,128,128,0.14); border-radius: 4px; padding: 0.12em 0.35em;
     font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace; font-size: 88%;
 }
-.unidoc-canvas[data-syntax-theme="warm"] { background: #fdf6e3; color: #5c4b37; }
-[data-theme="dark"] .unidoc-canvas[data-syntax-theme="warm"] { background: #2b261f; color: #d8c8b8; }
-.unidoc-canvas[data-syntax-theme="hacker"] { background: #0a0e0a; color: #00ff41; }
 
-/* ================= 原生 Top-Layer 浮层面板 (Popover) ================= */
+/* ================= 原生 Top-Layer 浮层面板 ================= */
 .u-popover {
     position: fixed; z-index: 9995;
     min-width: 210px; max-width: 92vw; overflow-y: auto;
@@ -346,7 +330,6 @@ html, body {
 .u-menu-item:hover { background: var(--bg-hover); }
 .u-menu-title { font-size: 11.5px; font-weight: 700; color: var(--primary); padding: 4px 10px; }
 
-/* 文字背景色圆点、Emoji/符号面板 */
 .mark-swatch-btn {
     width: 28px; height: 28px; border-radius: 50%;
     border: 2px solid rgba(0,0,0,0.16); cursor: pointer;
@@ -366,9 +349,7 @@ html, body {
 .mark-native-color-input {
     position: absolute; top: -6px; left: -6px; width: 40px; height: 40px; opacity: 0; cursor: pointer;
 }
-.char-picker-grid {
-    width: 268px; display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start;
-}
+.char-picker-grid { width: 268px; display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; }
 .char-btn {
     cursor: pointer; width: 32px; height: 32px; display: flex; justify-content: center; align-items: center;
     border-radius: 5px; font-size: 18px; user-select: none; color: var(--text);
@@ -381,8 +362,7 @@ html, body {
     padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg);
     background: var(--bg); color: var(--text);
     box-shadow: var(--shadow-lg);
-    width: min(460px, 92vw); max-height: 88vh;
-    overflow: hidden;
+    width: min(460px, 92vw); max-height: 88vh; overflow: hidden;
 }
 .u-dialog[open] { display: flex; flex-direction: column; }
 .u-dialog::backdrop { background: rgba(0, 0, 0, 0.52); backdrop-filter: blur(2px); }
@@ -396,7 +376,6 @@ html, body {
     display: flex; align-items: center; justify-content: flex-end; gap: 8px;
 }
 
-/* 85% 沉浸式阅读器 <dialog> */
 .u-dialog-reader { width: 85vw; height: 85vh; max-height: 88vh; }
 @media (max-width: 767.98px) { .u-dialog-reader { width: 95vw; height: 90vh; } }
 .unidoc-reader-article {
@@ -418,11 +397,11 @@ html, body {
 #reader-modal-box[data-reader-bg="dark"] { background: #121212; color: #f1f3f5; }
 #reader-modal-box[data-reader-bg="dark"] .u-dialog-header { background: #1c1c1c; border-color: #2c2c2c; color: #f1f3f5; }
 
-/* ================= B部分：独立编辑容器 (PC右侧分屏 / 手机全屏面板) ================= */
+/* ================= B部分：独立编辑容器 (PC右侧自由拖拽分屏 / 手机纯全屏) ================= */
 .unidoc-workbench-drawer {
     display: flex; flex-direction: column;
     background: var(--bg); border-left: 1px solid var(--border);
-    height: 100%; width: 450px; max-width: 78vw; flex-shrink: 0;
+    height: 100%; width: 480px; max-width: 78vw; flex-shrink: 0;
     position: relative; z-index: 40;
     box-shadow: -4px 0 18px rgba(0,0,0,0.08);
 }
@@ -431,11 +410,7 @@ html, body {
     cursor: col-resize; z-index: 99; background: transparent;
     transition: background-color 0.15s ease;
 }
-.wb-resizer:hover,
-.wb-resizer.is-resizing {
-    background: var(--primary);
-    opacity: 0.65;
-}
+.wb-resizer:hover, .wb-resizer.is-resizing { background: var(--primary); opacity: 0.65; }
 @media (max-width: 767.98px) {
     .unidoc-workbench-drawer {
         position: fixed !important; inset: 0 !important;
@@ -447,6 +422,21 @@ html, body {
 .wb-header {
     padding: 8px 12px; background: var(--bg-sub); border-bottom: 1px solid var(--border);
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.wb-mode-tabs {
+    display: flex; gap: 4px; padding: 6px 10px;
+    background: var(--bg-sub); border-bottom: 1px solid var(--border);
+}
+.wb-mode-tab {
+    flex: 1; height: 28px; border-radius: 6px; border: 1px solid transparent;
+    background: transparent; color: var(--text-muted); font-size: 12.5px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    transition: background-color 0.15s, color 0.15s;
+}
+.wb-mode-tab:hover { background: var(--bg-hover); color: var(--text); }
+.wb-mode-tab.is-active {
+    background: var(--bg); color: var(--primary);
+    border-color: var(--border); box-shadow: var(--shadow-sm);
 }
 .wb-toolbar {
     padding: 6px 8px; background: var(--bg-sub); border-bottom: 1px solid var(--border);
@@ -465,7 +455,7 @@ html, body {
 .wb-block-card.wb-active { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(13,110,253,0.14); }
 .wb-block-card.wb-checked { background: rgba(220,53,69,0.06); border-color: rgba(220,53,69,0.55); }
 .wb-card-meta {
-    display: flex; align-items: center; justify-content: space-between;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
     margin-bottom: 6px; font-size: 11px; color: var(--text-muted); user-select: none;
 }
 .wb-card-editor {
@@ -473,8 +463,18 @@ html, body {
 }
 .wb-card-editor:empty::before { content: "在此输入或粘贴块内容..."; color: var(--text-muted); opacity: 0.45; }
 .wb-card-editor mark { padding: 0.06em 0.25em; border-radius: 3px; color: #121212; }
+.wb-prompt-box {
+    flex: 1; display: flex; flex-direction: column; padding: 12px; gap: 10px; overflow-y: auto;
+}
+.wb-prompt-output {
+    flex: 1; min-height: 220px; width: 100%; padding: 10px;
+    font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 12.5px; line-height: 1.6;
+    color: var(--text); background: var(--bg-sub);
+    border: 1px solid var(--border); border-radius: 8px; resize: none; outline: none;
+}
 
-/* ================= 全局 Toast 与 Loader ================= */
+/* ================= Toast、Loader 与现代纤细滚动条 ================= */
 .toast-container {
     position: fixed; right: 14px; bottom: 14px; z-index: 9999;
     display: flex; flex-direction: column; gap: 8px; pointer-events: none;
@@ -502,23 +502,8 @@ html, body {
 }
 @keyframes uSpin { to { transform: rotate(360deg); } }
 
-/* ================= 现代极简纤细滚动条 (自动适配浅色 / 暗黑主题) ================= */
-* {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(128, 128, 128, 0.35) transparent;
-}
-::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-}
-::-webkit-scrollbar-track {
-    background: transparent;
-}
-::-webkit-scrollbar-thumb {
-    background-color: rgba(128, 128, 128, 0.32);
-    border-radius: 999px;
-    transition: background-color 0.2s ease;
-}
-::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(128, 128, 128, 0.58);
-}
+* { scrollbar-width: thin; scrollbar-color: rgba(128, 128, 128, 0.35) transparent; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background-color: rgba(128, 128, 128, 0.32); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(128, 128, 128, 0.58); }

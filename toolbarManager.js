@@ -1,4 +1,4 @@
-// toolbarManager.js - 纯原生零依赖工具栏装配器 (UIKit Top-Layer Popover) | @version v4.0.0-dev.2
+// toolbarManager.js - A区极致纯文本工具栏 (修饰能力全面移交B容器) | @version v4.1.0-dev.1
 const ToolbarManager = {
     container: null,
     currentLayout: [],
@@ -6,15 +6,8 @@ const ToolbarManager = {
     registry: {
         'UNDO': { icon: 'fa-rotate-left', title: '撤销 (Ctrl+Z)', showIn: ['all'] },
         'REDO': { icon: 'fa-rotate-right', title: '重做 (Ctrl+Y)', showIn: ['all'] },
-        'TYPOGRAPHY': { icon: 'fa-text-height', title: '字体 / 字号 / 行距', panelId: 'typography-panel', showIn: ['all'] },
-        'EDITOR_BG': { icon: 'fa-fill-drip', color: '#0dcaf0', title: '编辑器背景色', panelId: 'editor-bg-panel', showIn: ['all'] },
-        'FORMAT_BOLD': { icon: 'fa-bold', title: '加粗选中文字', showIn: ['markdown'] },
-        'FORMAT_ITALIC': { icon: 'fa-italic', title: '斜体选中文字', showIn: ['markdown'] },
-        'FORMAT_MARK': { icon: 'fa-highlighter', color: '#f59e0b', title: '文字背景色高亮', panelId: 'mark-color-panel', isMark: true, showIn: ['markdown'] },
-        'SANITIZE_FORMAT': { icon: 'fa-eraser', title: '清除多余格式与无效空行', showIn: ['all'] },
-        'FORMAT_LINK': { icon: 'fa-link', title: '插入超链接', showIn: ['markdown'] },
-        'FORMAT_IMAGE': { icon: 'fa-regular fa-image', title: '插入图片', showIn: ['markdown'] },
-        'INSERT_CODE_BLOCK': { icon: 'fa-code', color: '#198754', title: '插入代码块', showIn: ['markdown'] },
+        'TYPOGRAPHY': { icon: 'fa-text-height', title: '通用字体 / 字号 / 行距', panelId: 'typography-panel', showIn: ['all'] },
+        'SANITIZE_FORMAT': { icon: 'fa-eraser', title: '清除选中文字的背景色/修饰，或清理多余空行', showIn: ['all'] },
         'EMOJI': { icon: 'fa-regular fa-face-smile', title: 'Emoji 面板', panelId: 'emoji-panel', showIn: ['markdown'] },
         'SYMBOL': { textIcon: 'Ω', title: '特殊符号面板', panelId: 'symbol-panel', showIn: ['markdown'] },
         'SNIPPETS': { icon: 'fa-book-bookmark', color: '#0d6efd', title: '自定义词库面板', panelId: 'snippets-menu', showIn: ['all'] },
@@ -23,19 +16,18 @@ const ToolbarManager = {
         'GARBAGE_COLLECT': { icon: 'fa-recycle', color: '#dc3545', title: '清除无用图片', showIn: ['all'] },
         'SEND_TO_WORKBENCH': {
             icon: 'fa-file-import', color: '#0d6efd', text: '收入容器',
-            title: '将选中文字或当前段落收入编辑容器', showIn: ['all']
+            title: '将选中纯文本或当前段落收入编辑容器', showIn: ['all']
         },
         'TOGGLE_WORKBENCH': {
-            icon: 'fa-layer-group', text: '编辑容器', isPrimaryPill: true, showBadge: true,
-            title: '打开 / 关闭独立块级编辑容器', showIn: ['all']
+            icon: 'fa-layer-group', text: '编辑容器', isPrimaryPill: true,
+            title: '打开 / 关闭独立双态编辑容器', showIn: ['all']
         }
     },
 
     _defaultLayout() {
         return [
             'UNDO', 'REDO', '|',
-            'TYPOGRAPHY', 'EDITOR_BG', 'FORMAT_BOLD', 'FORMAT_ITALIC', 'FORMAT_MARK', 'SANITIZE_FORMAT', '|',
-            'FORMAT_LINK', 'FORMAT_IMAGE', 'INSERT_CODE_BLOCK', '|',
+            'TYPOGRAPHY', 'SANITIZE_FORMAT', '|',
             'EMOJI', 'SYMBOL', 'SNIPPETS', '|',
             'VIEW_CLIPBOARD', 'GARBAGE_COLLECT', '|',
             'SEND_TO_WORKBENCH', 'TOGGLE_WORKBENCH'
@@ -49,10 +41,11 @@ const ToolbarManager = {
             : this._defaultLayout();
 
         if (cleaned.filter(i => i !== '|').length === 0) cleaned = this._defaultLayout();
-        if (!cleaned.includes('EDITOR_BG')) {
+        if (!cleaned.includes('TYPOGRAPHY')) cleaned.unshift('TYPOGRAPHY', '|');
+        if (!cleaned.includes('SANITIZE_FORMAT')) {
             const idx = cleaned.indexOf('TYPOGRAPHY');
-            if (idx !== -1) cleaned.splice(idx + 1, 0, 'EDITOR_BG');
-            else cleaned.unshift('EDITOR_BG');
+            if (idx !== -1) cleaned.splice(idx + 1, 0, 'SANITIZE_FORMAT');
+            else cleaned.unshift('SANITIZE_FORMAT');
         }
         if (!cleaned.includes('SEND_TO_WORKBENCH')) cleaned.push('|', 'SEND_TO_WORKBENCH');
         if (!cleaned.includes('TOGGLE_WORKBENCH')) cleaned.push('TOGGLE_WORKBENCH');
@@ -67,7 +60,6 @@ const ToolbarManager = {
             SettingsManager.data.toolbarLayout = [...this.currentLayout];
         }
 
-        this._bindMarkColorPickerEvents();
         this._initHorizontalScrollArrows();
 
         const btnSave = document.getElementById('btn-save-toolbar');
@@ -91,64 +83,7 @@ const ToolbarManager = {
         this.render(typeof EditorManager !== 'undefined' ? EditorManager.currentLanguage : 'markdown');
     },
 
-    updateWorkbenchBadge(count = 0) {
-        const badge = document.getElementById('workbench-count-badge');
-        if (!badge) return;
-        badge.innerText = String(count);
-        badge.classList.toggle('u-hidden', count <= 0);
-    },
-
-    _bindMarkColorPickerEvents() {
-        const panel = document.getElementById('mark-color-panel');
-        if (!panel || panel.dataset.bound === 'true') return;
-        panel.dataset.bound = 'true';
-
-        const syncCirclePreviews = (color, isFromCustom = false) => {
-            const selectedPreviewCircle = document.getElementById('mark-selected-preview-circle');
-            const toolbarDot = document.getElementById('toolbar-mark-current-dot');
-            const customCircleWrap = document.getElementById('custom-color-circle-wrap');
-            if (selectedPreviewCircle) selectedPreviewCircle.style.backgroundColor = color;
-            if (toolbarDot) toolbarDot.style.backgroundColor = color;
-            if (isFromCustom && customCircleWrap) customCircleWrap.style.backgroundColor = color;
-            panel.querySelectorAll('.mark-swatch-btn').forEach(b => {
-                b.classList.toggle('active-swatch', b.dataset.color?.toLowerCase() === color.toLowerCase());
-            });
-        };
-
-        // 统一事件委托：预设色圆球 & 清除按钮
-        panel.addEventListener('click', (e) => {
-            const swatchBtn = e.target.closest('.mark-swatch-btn');
-            if (swatchBtn && swatchBtn.dataset.color) {
-                e.preventDefault();
-                const color = swatchBtn.dataset.color;
-                syncCirclePreviews(color, false);
-                if (typeof EditorManager !== 'undefined' && typeof EditorManager.applyHighlightColor === 'function') {
-                    EditorManager.applyHighlightColor(color);
-                }
-                UIKit.closeAllPopovers();
-                return;
-            }
-
-            if (e.target.closest('#btn-clear-mark')) {
-                e.preventDefault();
-                if (typeof EditorManager !== 'undefined' && typeof EditorManager.applyHighlightColor === 'function') {
-                    EditorManager.applyHighlightColor(null);
-                }
-                UIKit.closeAllPopovers();
-            }
-        });
-
-        // 自定义取色器：实时预览变色，不自动关闭面板，方便精细调色
-        panel.addEventListener('input', (e) => {
-            if (e.target && e.target.id === 'input-custom-mark-color') {
-                const color = e.target.value;
-                syncCirclePreviews(color, true);
-                if (typeof EditorManager !== 'undefined' && typeof EditorManager.applyHighlightColor === 'function') {
-                    EditorManager.applyHighlightColor(color);
-                }
-            }
-        });
-    },
+    updateWorkbenchBadge() {},
 
     _initHorizontalScrollArrows() {
         const scroller = document.getElementById('editor-toolbar-content');
@@ -272,20 +207,14 @@ const ToolbarManager = {
                 const colorStyle = (!conf.isPrimaryPill && conf.color) ? `style="color:${conf.color};"` : '';
                 html += `<i class="${cls}" ${colorStyle}></i>`;
             }
-            if (conf.isMark) {
-                html += `<span id="toolbar-mark-current-dot" style="width:9px;height:9px;border-radius:50%;background:#ffe58f;border:1px solid rgba(0,0,0,0.25);"></span>`;
-            }
             if (conf.text) html += `<span>${conf.text}</span>`;
-            if (conf.showBadge) html += `<span id="workbench-count-badge" class="u-badge u-hidden">0</span>`;
             btn.innerHTML = html;
 
             btn.addEventListener('pointerdown', (e) => {
-                if (conf.isMark && typeof EditorManager !== 'undefined' && typeof EditorManager.lockSelectionAndDismissNativeMenu === 'function') {
-                    EditorManager.lockSelectionAndDismissNativeMenu();
-                } else if (typeof EditorManager !== 'undefined' && typeof EditorManager._saveCurrentRange === 'function') {
+                if (typeof EditorManager !== 'undefined' && typeof EditorManager._saveCurrentRange === 'function') {
                     EditorManager._saveCurrentRange();
                 }
-                e.preventDefault();
+                if (e.pointerType === 'mouse') e.preventDefault();
             });
 
             btn.addEventListener('click', (e) => {
@@ -308,10 +237,6 @@ const ToolbarManager = {
         addBtn.innerHTML = '<i class="fa-solid fa-plus"></i>';
         addBtn.addEventListener('click', () => Connector.execute('CUSTOMIZE_TOOLBAR'));
         this.container.appendChild(addBtn);
-
-        if (typeof WorkbenchDrawer !== 'undefined' && typeof WorkbenchDrawer.getCount === 'function') {
-            this.updateWorkbenchBadge(WorkbenchDrawer.getCount());
-        }
 
         requestAnimationFrame(() => this._updateScrollArrows());
     }

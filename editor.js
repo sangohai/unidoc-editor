@@ -76,13 +76,66 @@ const EditorManager = {
         return pureText.length === 0;
     },
 
+    // 🌟 智能清除修饰：划选文字点它 -> 精准清除选中文字的背景色/加粗/斜体还原纯文本；未选字 -> 清洗无效空行与残影空白高亮
     sanitizeFormat() {
         if (!this.canvas || this.isReadOnly) return;
-        let removedCount = 0;
 
+        // 1. 优先检测是否有划选文字（兼容 PC 与手机端选区记忆）
+        let sel = window.getSelection();
+        let activeRange = (sel && sel.rangeCount > 0 && !sel.isCollapsed && this.canvas.contains(sel.anchorNode))
+            ? sel.getRangeAt(0)
+            : ((this.lastNonEmptyRange && !this.lastNonEmptyRange.collapsed && this.canvas.contains(this.lastNonEmptyRange.commonAncestorContainer))
+                ? this.lastNonEmptyRange
+                : null);
+
+        if (activeRange) {
+            sel.removeAllRanges();
+            sel.addRange(activeRange.cloneRange());
+            const range = sel.getRangeAt(0);
+
+            // 若选区完全落在某个单行内修饰标签内，直接剥壳
+            const wrapSelector = 'mark, strong, em, b, i, u, s, code';
+            const ancestorWrap = range.commonAncestorContainer.nodeType === 1
+                ? range.commonAncestorContainer.closest(wrapSelector)
+                : range.commonAncestorContainer.parentElement?.closest(wrapSelector);
+
+            if (ancestorWrap && this.canvas.contains(ancestorWrap) && ancestorWrap.textContent.trim() === range.toString().trim()) {
+                ancestorWrap.replaceWith(document.createTextNode(ancestorWrap.textContent));
+            } else {
+                const frag = range.extractContents();
+                const tmp = document.createElement('div');
+                tmp.appendChild(frag);
+                tmp.querySelectorAll('mark, strong, em, b, i, u, s, span, font, code').forEach(el => {
+                    el.replaceWith(...Array.from(el.childNodes));
+                });
+                const cleanFrag = document.createDocumentFragment();
+                while (tmp.firstChild) cleanFrag.appendChild(tmp.firstChild);
+                range.insertNode(cleanFrag);
+            }
+
+            // 顺手清掉残余的纯空白 <mark>
+            this.canvas.querySelectorAll('mark').forEach(m => {
+                if (m.textContent.replace(/[\u200B-\u200D\uFEFF\s]/g, '') === '') {
+                    m.replaceWith(document.createTextNode(m.textContent));
+                }
+            });
+
+            this.canvas.normalize();
+            this.lastNonEmptyRange = null;
+            this._lockedMarkRange = null;
+            this._triggerChange();
+            Toast.show('🧼 已清除选中文字的背景色与修饰', 'success');
+            return;
+        }
+
+        // 2. 未选中文字：全局清理脏 span/font、空白残影 <mark> 及无效空段
+        let removedCount = 0;
         this.canvas.querySelectorAll('span, font').forEach(el => {
-            if (!el.closest('figure')) {
-                el.replaceWith(...Array.from(el.childNodes));
+            if (!el.closest('figure')) el.replaceWith(...Array.from(el.childNodes));
+        });
+        this.canvas.querySelectorAll('mark').forEach(m => {
+            if (m.textContent.replace(/[\u200B-\u200D\uFEFF\s]/g, '') === '') {
+                m.replaceWith(document.createTextNode(m.textContent));
             }
         });
 

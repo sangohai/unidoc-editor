@@ -16,14 +16,14 @@
     <link href="style.css" rel="stylesheet">
 </head>
 <body>
-    <!-- 顶部导航栏 -->
+    <!-- 顶部导航栏 (PC 与手机全统一：左上角 ☰ + UniDoc 弹出文章列表，100% 屏幕留给 A+B) -->
     <nav id="top-navbar" class="u-navbar bg-dark">
         <div class="u-row">
-            <button type="button" id="btn-open-sidebar-mobile" class="u-btn u-btn-icon u-nav-btn u-mobile-only" onclick="UIKit.toggleSidebar()" title="打开笔记本目录">
-                <i class="fa-solid fa-book-journal-whills" style="color:#0dcaf0;"></i>
+            <button type="button" id="btn-open-sidebar" class="u-btn u-btn-icon u-nav-btn" onclick="UIKit.toggleSidebar()" title="展开文章列表">
+                <i class="fa-solid fa-bars" style="color:#0dcaf0;"></i>
             </button>
-            <a class="u-brand" href="#">
-                <i class="fa-solid fa-book-journal-whills u-pc-only" style="color:#0dcaf0;"></i>
+            <a class="u-brand" href="#" onclick="event.preventDefault(); UIKit.toggleSidebar();" title="点击展开文章列表">
+                <i class="fa-solid fa-book-journal-whills" style="color:#0dcaf0;"></i>
                 <span>UniDoc</span>
             </a>
         </div>
@@ -42,33 +42,32 @@
             </button>
 
             <button type="button" id="btn-sys-menu" class="u-btn u-btn-circle u-nav-btn" onclick="UIKit.togglePopover(this, 'sys-menu-panel', { align: 'right' })" title="系统菜单">
-                <i class="fa-solid fa-bars"></i>
+                <i class="fa-solid fa-ellipsis-vertical"></i>
             </button>
         </div>
     </nav>
 
-    <!-- 三栏工作区：左侧目录 + A区主编辑 + B区右侧分屏容器 -->
+    <!-- 主体工作区：100% 宽度留给 A 源文本 + B 编辑容器 -->
     <div class="workspace">
         <div id="sidebar-backdrop"></div>
 
-        <!-- 左侧目录 -->
+        <!-- 隐藏式文章列表抽屉 (PC 与手机统一滑出) -->
         <aside id="sidebarOffcanvas" class="u-sidebar">
             <div class="u-sidebar-header">
-                <span><i class="fa-solid fa-folder-tree"></i> /notes 目录</span>
+                <span><i class="fa-solid fa-folder-tree"></i> /notes 文章列表</span>
                 <div class="u-row">
                     <button type="button" id="btn-new-file-pc" class="u-btn u-btn-icon u-btn-ghost" title="新建文件"><i class="fa-solid fa-plus"></i></button>
                     <button type="button" id="btn-refresh-tree-pc" class="u-btn u-btn-icon u-btn-ghost" title="刷新目录"><i class="fa-solid fa-rotate-right"></i></button>
-                    <button type="button" class="u-btn u-btn-icon u-btn-ghost u-mobile-only" onclick="UIKit.closeSidebar()" title="关闭目录"><i class="fa-solid fa-xmark"></i></button>
+                    <button type="button" class="u-btn u-btn-icon u-btn-ghost" onclick="UIKit.closeSidebar()" title="收起文章列表"><i class="fa-solid fa-xmark"></i></button>
                 </div>
             </div>
             <div class="u-sidebar-search">
                 <input type="text" id="input-search-files" class="u-input" placeholder="🔍 搜索文档名称...">
             </div>
             <div id="file-tree" class="file-tree"><div class="u-muted u-small" style="padding:8px;">正在加载文件...</div></div>
-            <div id="sidebar-resizer" class="u-pc-only"></div>
         </aside>
 
-        <!-- A部分：主工作区（顶部全宽工具栏 + 下方 A/B 左右分屏） -->
+        <!-- 主工作区：顶部全宽工具栏 + 下方 A/B 左右分屏 -->
         <main class="main-content">
             <div id="editor-toolbar" class="u-toolbar">
                 <button type="button" id="toolbar-scroll-left" class="toolbar-scroll-arrow u-hidden" title="向左滑动">
@@ -80,7 +79,7 @@
                 </button>
             </div>
 
-            <!-- 工具栏下方分屏区：左 A 整纸编辑 + 右 B 编辑容器 -->
+            <!-- 工具栏下方分屏区：左 A 纯文本源文档 + 右 B 编辑容器 -->
             <div class="editor-split-body">
                 <div id="editor-container" class="unidoc-scroll-container"></div>
                 <aside id="workbench-drawer" class="unidoc-workbench-drawer u-hidden"></aside>
@@ -90,7 +89,7 @@
         </main>
     </div>
 
-    <!-- ================= 原生 Top-Layer 浮层面板集合 (永远置顶，永不被裁切) ================= -->
+    <!-- ================= 原生 Top-Layer 浮层面板集合 ================= -->
     <!-- 1. 右上角系统菜单 -->
     <div id="sys-menu-panel" class="u-popover u-hidden" style="width: 225px;">
         <div class="u-menu-title"><i class="fa-solid fa-file-export"></i> 导出当前文档</div>
@@ -120,39 +119,9 @@
         </button>
     </div>
 
-    <!-- 2. 文字背景色高亮面板 -->
-    <div id="mark-color-panel" class="u-popover u-hidden" style="width: 248px;">
-        <div class="u-between" style="margin-bottom: 10px;">
-            <span class="u-small u-bold u-muted"><i class="fa-solid fa-palette"></i> 文字背景色</span>
-            <div class="u-row">
-                <span class="u-small u-muted">已选:</span>
-                <span id="mark-selected-preview-circle" class="mark-circle-preview" style="background-color:#ffe58f;"></span>
-            </div>
-        </div>
-        <div class="u-between" style="margin-bottom: 10px;">
-            <button type="button" class="mark-swatch-btn active-swatch" data-color="#ffe58f" style="background:#ffe58f;" title="经典明黄"></button>
-            <button type="button" class="mark-swatch-btn" data-color="#b7eb8f" style="background:#b7eb8f;" title="薄荷柔绿"></button>
-            <button type="button" class="mark-swatch-btn" data-color="#91caff" style="background:#91caff;" title="天空浅蓝"></button>
-            <button type="button" class="mark-swatch-btn" data-color="#ffadd2" style="background:#ffadd2;" title="珊瑚柔粉"></button>
-            <button type="button" class="mark-swatch-btn" data-color="#d3adf7" style="background:#d3adf7;" title="薰衣草紫"></button>
-        </div>
-        <hr class="u-divider">
-        <div class="u-between">
-            <label class="u-row u-small u-bold" style="cursor:pointer;">
-                <span id="custom-color-circle-wrap" class="mark-circle-color-input-wrap" style="background-color:#ffd666;">
-                    <input type="color" id="input-custom-mark-color" value="#ffd666" class="mark-native-color-input">
-                </span>
-                <span>自定义颜色</span>
-            </label>
-            <button type="button" id="btn-clear-mark" class="u-btn u-btn-pill" style="height:26px;font-size:12px;">
-                <i class="fa-solid fa-eraser"></i> 清除
-            </button>
-        </div>
-    </div>
-
-    <!-- 3. 排版设置面板 (字号 / 行距 / 字体 / 色彩) -->
+    <!-- 2. A区极简阅读排版偏好 (通用字体 / 字号 / 行距) -->
     <div id="typography-panel" class="u-popover u-hidden" style="width: 260px;">
-        <div class="u-menu-title" style="padding-left:0;margin-bottom:8px;"><i class="fa-solid fa-font"></i> 字体与排版偏好</div>
+        <div class="u-menu-title" style="padding-left:0;margin-bottom:8px;"><i class="fa-solid fa-font"></i> 阅读排版偏好</div>
 
         <div class="u-between u-small u-muted"><span>字体大小</span><span id="font-size-display" class="u-bold" style="color:var(--primary);">15px</span></div>
         <input type="range" class="u-range" id="input-font-size" min="12" max="26" step="1" value="15" style="margin: 4px 0 12px;">
@@ -160,45 +129,20 @@
         <div class="u-between u-small u-muted"><span>行距调节</span><span id="line-height-display" class="u-bold" style="color:var(--primary);">1.7</span></div>
         <input type="range" class="u-range" id="input-line-height" min="1.2" max="2.4" step="0.1" value="1.7" style="margin: 4px 0 12px;">
 
-        <label class="u-label">字体样式</label>
-        <select class="u-select" id="input-font-family" style="margin-bottom: 10px;">
+        <label class="u-label">通用字体</label>
+        <select class="u-select" id="input-font-family">
             <option value="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">系统默认</option>
             <option value="Georgia, 'Times New Roman', Times, serif">沉浸阅读 (衬线)</option>
             <option value="SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace">极客代码 (等宽)</option>
         </select>
-
-        <label class="u-label">阅读纸张色调</label>
-        <select class="u-select" id="input-syntax-theme">
-            <option value="default">默认极简 (Default)</option>
-            <option value="warm">护眼暖色 (Warm Sepia)</option>
-            <option value="hacker">黑客霓虹 (Neon Green)</option>
-        </select>
-        <!-- 3.5 编辑器背景色独立面板 -->
-        <div id="editor-bg-panel" class="u-popover u-hidden" style="width: 248px;">
-            <div class="u-between u-small u-muted" style="margin-bottom: 8px;">
-                <span class="u-bold"><i class="fa-solid fa-fill-drip"></i> 编辑器背景色</span>
-                <button type="button" id="btn-reset-editor-bg" class="u-btn u-btn-ghost" style="height:22px;padding:0 6px;font-size:11px;">跟随主题</button>
-            </div>
-            <div class="u-between" style="gap: 6px;">
-                <button type="button" class="editor-bg-swatch mark-swatch-btn" data-bg="#ffffff" style="background:#ffffff;" title="极简纯白"></button>
-                <button type="button" class="editor-bg-swatch mark-swatch-btn" data-bg="#faf6eb" style="background:#faf6eb;" title="护眼米黄"></button>
-                <button type="button" class="editor-bg-swatch mark-swatch-btn" data-bg="#edf6ee" style="background:#edf6ee;" title="柔和豆沙绿"></button>
-                <button type="button" class="editor-bg-swatch mark-swatch-btn" data-bg="#f0f4f8" style="background:#f0f4f8;" title="清淡云雾蓝"></button>
-                <button type="button" class="editor-bg-swatch mark-swatch-btn" data-bg="#252932" style="background:#252932;" title="柔灰夜读"></button>
-                <label class="mark-circle-color-input-wrap" id="custom-editor-bg-wrap" style="background:#faf6eb;" title="自定义编辑器背景色">
-                    <input type="color" id="input-custom-editor-bg" value="#faf6eb" class="mark-native-color-input">
-                </label>
-            </div>
-        </div>
     </div>
 
-    <!-- 4. Emoji / 特殊符号 / 自定义词库面板 -->
+    <!-- 3. 保留的辅助面板 (Emoji / 特殊符号 / 自定义词库，供 A/B 复用) -->
     <div id="emoji-panel" class="u-popover char-picker-grid u-hidden"></div>
     <div id="symbol-panel" class="u-popover char-picker-grid u-hidden"></div>
     <div id="snippets-menu" class="u-popover u-hidden" style="width: 240px;"></div>
 
     <!-- ================= 原生 HTML5 <dialog> 业务弹窗 ================= -->
-    <!-- 插入图片 -->
     <dialog id="insertImageModal" class="u-dialog">
         <div class="u-dialog-header">
             <span><i class="fa-regular fa-image" style="color:var(--primary);"></i> 插入图片</span>
@@ -221,7 +165,6 @@
         </div>
     </dialog>
 
-    <!-- 85% 沉浸式阅读器 -->
     <dialog id="readerModal" class="u-dialog u-dialog-reader">
         <div id="reader-modal-box" class="u-col u-grow" data-reader-bg="warm" style="height:100%;">
             <div class="u-dialog-header">
@@ -245,7 +188,6 @@
         </div>
     </dialog>
 
-    <!-- GitHub 授权配置 -->
     <dialog id="tokenModal" class="u-dialog" data-static="true">
         <div class="u-dialog-header">
             <span><i class="fa-brands fa-github"></i> GitHub 数据仓库授权</span>
@@ -262,7 +204,6 @@
         </div>
     </dialog>
 
-    <!-- 未保存首页速记提醒 -->
     <dialog id="unsavedDraftModal" class="u-dialog" data-static="true">
         <div class="u-dialog-header">
             <span><i class="fa-solid fa-bell" style="color:var(--warning);"></i> 发现未保存的新文档内容</span>
@@ -283,7 +224,6 @@
         </div>
     </dialog>
 
-    <!-- 新建文件 -->
     <dialog id="newFileModal" class="u-dialog">
         <div class="u-dialog-header">
             <span id="newFileModalTitle">新建文件</span>
@@ -310,7 +250,6 @@
         </div>
     </dialog>
 
-    <!-- 重命名文件 -->
     <dialog id="renameFileModal" class="u-dialog">
         <div class="u-dialog-header">
             <span>重命名文件</span>
@@ -330,7 +269,6 @@
         </div>
     </dialog>
 
-    <!-- 清除无用图片 (GC) -->
     <dialog id="gcModal" class="u-dialog">
         <div class="u-dialog-header" style="background:var(--danger);color:#fff;">
             <span><i class="fa-solid fa-recycle"></i> 图床瘦身扫描报告</span>
@@ -346,7 +284,6 @@
         </div>
     </dialog>
 
-    <!-- 剪贴板快照 -->
     <dialog id="clipboardModal" class="u-dialog">
         <div class="u-dialog-header">
             <span><i class="fa-solid fa-clipboard-check" style="color:var(--info);"></i> 剪贴板快照</span>
@@ -364,7 +301,6 @@
         </div>
     </dialog>
 
-    <!-- 自定义词库管理 -->
     <dialog id="snippetsModal" class="u-dialog">
         <div class="u-dialog-header">
             <span><i class="fa-solid fa-book-bookmark" style="color:var(--primary);"></i> 云端快捷词库</span>
@@ -381,7 +317,6 @@
         </div>
     </dialog>
 
-    <!-- 自定义工具栏 -->
     <dialog id="toolbarCustomizeModal" class="u-dialog">
         <div class="u-dialog-header">
             <span><i class="fa-solid fa-screwdriver-wrench" style="color:var(--primary);"></i> 自定义工具栏</span>
@@ -420,8 +355,10 @@
     <script src="garbageCollector.js"></script>
     <script src="connector.js"></script>
     <script src="editor.js"></script>
+    <script src="workbench/wbCore.js"></script>
+    <script src="workbench/wbPromptEngine.js"></script>
+    <script src="workbench/wbDrawer.js"></script>
     <script src="fileTree.js"></script>
-    <script src="workbenchDrawer.js"></script>
     <script src="main.js"></script>
 </body>
 </html>

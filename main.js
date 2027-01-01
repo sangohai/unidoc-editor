@@ -1,4 +1,4 @@
-// main.js - 核心调度指挥中心 (纯原生零依赖 v4.0) | @version v4.0.0-dev.3
+// main.js - 核心调度指挥中心 (统一隐藏目录 + A区极致纯文本) | @version v4.1.0-dev.1
 const ThemeManager = {
     init() {
         const savedMode = localStorage.getItem('unidoc_theme_mode') || 'light';
@@ -170,7 +170,7 @@ async function saveCurrentFile() {
             window.openNewFileModalWithDraft();
             return;
         }
-        return Toast.show('请先在首页输入内容，或从左侧打开一篇文档', 'info');
+        return Toast.show('请先在首页输入内容，或点左上角 ☰ 打开一篇文档', 'info');
     }
 
     if (typeof SyncManager !== 'undefined') {
@@ -225,11 +225,10 @@ function setupNewFileLogic() {
 
     document.getElementById('btn-new-file-pc')?.addEventListener('click', openBlankNewModal);
 
-    // 首页草稿 OR B容器重组内容 -> 统一唤起命名保存弹窗
     window.openNewFileModalWithDraft = (customHtml = null, customTitle = null) => {
         if (customHtml !== null) {
             AppState.pendingDraftContent = customHtml;
-            if (titleEl) titleEl.innerText = '将编辑容器保存为新文档';
+            if (titleEl) titleEl.innerText = '将编辑容器另存为新文档';
         } else {
             if (typeof EditorManager === 'undefined') return;
             AppState.pendingDraftContent = EditorManager.getContent();
@@ -352,7 +351,6 @@ function setupModalActions() {
         }
     });
 
-    // 系统菜单内点击任意导出/设置按钮后自动收起浮层
     document.querySelectorAll('#sys-menu-panel .u-menu-item').forEach(btn => {
         btn.addEventListener('click', () => UIKit.closeAllPopovers());
     });
@@ -412,61 +410,17 @@ function setupRenameLogic() {
     });
 }
 
-function setupSidebarResizer() {
-    const resizer = document.getElementById('sidebar-resizer');
-    const sidebar = document.getElementById('sidebarOffcanvas');
-    if (!resizer || !sidebar) return;
-
-    const savedWidth = localStorage.getItem('unidoc_sidebar_width');
-    if (savedWidth) sidebar.style.width = savedWidth + 'px';
-
-    let isResizing = false, startX = 0, startWidth = 0;
-
-    resizer.addEventListener('mousedown', (e) => {
-        isResizing = true;
-        startX = e.clientX;
-        startWidth = sidebar.offsetWidth;
-        resizer.classList.add('is-resizing');
-        document.body.style.cursor = 'col-resize';
-        e.preventDefault();
-    });
-
-    document.addEventListener('mousemove', (e) => {
-        if (!isResizing) return;
-        const newWidth = startWidth + (e.clientX - startX);
-        if (newWidth > 160 && newWidth < 600) sidebar.style.width = newWidth + 'px';
-    });
-
-    document.addEventListener('mouseup', () => {
-        if (isResizing) {
-            isResizing = false;
-            resizer.classList.remove('is-resizing');
-            document.body.style.cursor = '';
-            localStorage.setItem('unidoc_sidebar_width', sidebar.style.width.replace('px', ''));
-            window.dispatchEvent(new Event('resize'));
-        }
-    });
-
-    resizer.addEventListener('dblclick', () => {
-        sidebar.style.width = '260px';
-        localStorage.setItem('unidoc_sidebar_width', '260');
-        window.dispatchEvent(new Event('resize'));
-    });
-}
-
 function bindTypographyEvents() {
     const fontSlider = document.getElementById('input-font-size');
     const fontDisplay = document.getElementById('font-size-display');
     const lineHeightSlider = document.getElementById('input-line-height');
     const lineHeightDisplay = document.getElementById('line-height-display');
     const fontFamilySelect = document.getElementById('input-font-family');
-    const syntaxThemeSelect = document.getElementById('input-syntax-theme');
 
-    if (fontSlider && fontDisplay && fontFamilySelect && syntaxThemeSelect) {
+    if (fontSlider && fontDisplay && fontFamilySelect) {
         const savedFontSize = localStorage.getItem('unidoc_font_size') || '15';
         const savedLineHeight = localStorage.getItem('unidoc_line_height') || '1.7';
         const savedFontFamily = localStorage.getItem('unidoc_font_family') || '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
-        const savedSyntaxTheme = localStorage.getItem('unidoc_syntax_theme') || 'default';
 
         fontSlider.value = savedFontSize;
         fontDisplay.innerText = savedFontSize + 'px';
@@ -475,13 +429,11 @@ function bindTypographyEvents() {
             lineHeightDisplay.innerText = savedLineHeight;
         }
         fontFamilySelect.value = savedFontFamily;
-        syntaxThemeSelect.value = savedSyntaxTheme;
 
         if (typeof Connector !== 'undefined') {
             Connector.execute('CHANGE_FONT_SIZE', savedFontSize);
             Connector.execute('CHANGE_LINE_HEIGHT', savedLineHeight);
             Connector.execute('CHANGE_FONT_FAMILY', savedFontFamily);
-            Connector.execute('CHANGE_SYNTAX_THEME', savedSyntaxTheme);
         }
 
         fontSlider.addEventListener('input', (e) => {
@@ -502,49 +454,6 @@ function bindTypographyEvents() {
             localStorage.setItem('unidoc_font_family', e.target.value);
             Connector.execute('CHANGE_FONT_FAMILY', e.target.value);
         });
-
-        syntaxThemeSelect.addEventListener('change', (e) => {
-            localStorage.setItem('unidoc_syntax_theme', e.target.value);
-            Connector.execute('CHANGE_SYNTAX_THEME', e.target.value);
-        });
-
-        // 🌟 编辑器自定义背景色（支持预设圆球 + 自由取色 + 自动亮度反色文字）
-        const applyEditorBg = (hexColor) => {
-        const root = document.documentElement;
-        if (!hexColor) {
-            root.style.removeProperty('--editor-custom-bg');
-            root.style.removeProperty('--editor-custom-text');
-            localStorage.removeItem('unidoc_editor_bg');
-        } else {
-            root.style.setProperty('--editor-custom-bg', hexColor);
-            // YIQ 亮度公式自动判定深色字 / 浅色字
-            const hex = hexColor.replace('#', '');
-            const r = parseInt(hex.substr(0, 2), 16) || 255;
-            const g = parseInt(hex.substr(2, 2), 16) || 255;
-            const b = parseInt(hex.substr(4, 2), 16) || 255;
-            const yiq = (r * 299 + g * 587 + b * 114) / 1000;
-            root.style.setProperty('--editor-custom-text', yiq >= 135 ? '#1f2328' : '#e6edf3');
-            localStorage.setItem('unidoc_editor_bg', hexColor);
-        }
-            document.querySelectorAll('.editor-bg-swatch').forEach(btn => {
-            btn.classList.toggle('active-swatch', Boolean(hexColor && btn.dataset.bg?.toLowerCase() === hexColor.toLowerCase()));
-        });
-        const customWrap = document.getElementById('custom-editor-bg-wrap');
-        if (hexColor && customWrap) customWrap.style.backgroundColor = hexColor;
-    };
-
-    const savedEditorBg = localStorage.getItem('unidoc_editor_bg');
-    if (savedEditorBg) applyEditorBg(savedEditorBg);
-
-    document.querySelectorAll('.editor-bg-swatch').forEach(btn => {
-        btn.addEventListener('click', () => applyEditorBg(btn.dataset.bg));
-    });
-    document.getElementById('input-custom-editor-bg')?.addEventListener('input', (e) => {
-        applyEditorBg(e.target.value);
-    });
-    document.getElementById('btn-reset-editor-bg')?.addEventListener('click', () => {
-        applyEditorBg(null);
-    });
     }
 
     const toggleBtn = document.getElementById('btn-toggle-preview');
@@ -585,7 +494,6 @@ async function initApp() {
     ThemeManager.init();
     setupNewFileLogic();
     setupRenameLogic();
-    setupSidebarResizer();
     setupModalActions();
 
     TokenModal.init(async () => {
@@ -613,7 +521,6 @@ async function initApp() {
     if (typeof ExportManager !== 'undefined') ExportManager.init();
     if (typeof GarbageCollector !== 'undefined') GarbageCollector.init();
 
-    // Android 虚拟键盘视口适配
     if (window.visualViewport) {
         let rafId = null;
         const syncViewportWithKeyboard = () => {
